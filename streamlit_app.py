@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="IPL Player Analytics", page_icon="🏏", layout="wide")
+st.set_page_config(page_title="IPL Analytics", page_icon="🏏", layout="wide")
 
 BATTING_FILE = "ipl_batting_by_over.csv"
 BOWLING_FILE = "ipl_bowling_by_over.csv"
@@ -163,8 +163,8 @@ def show_table(table, kind):
     )
 
 
-st.title("IPL Player Analytics")
-st.caption("Explore batting and bowling performance by season, opponent, innings, venue, and over range.")
+st.title("IPL Analytics")
+st.caption("IPL batting and bowling stats by season, opposition, innings, venue, and overs.")
 
 mode = st.sidebar.radio("Statistics", ["Batting", "Bowling"])
 source_file = BATTING_FILE if mode == "Batting" else BOWLING_FILE
@@ -269,7 +269,6 @@ col2.metric("Innings", f"{data[['Match', 'Innings']].drop_duplicates().shape[0]:
 col3.metric("Overs Selected", f"{low_over}–{high_over}")
 
 st.subheader(f"{mode} Statistics")
-st.caption("Rate statistics are shown to two decimal places. For batting, Dot-Ball % and Boundary-Ball % are both calculated per ball faced; together they cannot exceed 100% when the source counts are valid. Balls Bowled counts legal deliveries, the standard denominator for bowling rates.")
 show_table(summary, mode)
 
 csv = summary.to_csv(index=False).encode("utf-8")
