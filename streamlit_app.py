@@ -225,6 +225,21 @@ if data.empty:
     st.info("No records match those filters.")
     st.stop()
 
+if mode == "Batting":
+    minimum_runs = st.sidebar.number_input(
+        "Minimum Runs Scored", min_value=0, value=0, step=1
+    )
+    minimum_balls_faced = st.sidebar.number_input(
+        "Minimum Balls Faced", min_value=0, value=0, step=1
+    )
+else:
+    minimum_wickets = st.sidebar.number_input(
+        "Minimum Wickets Taken", min_value=0, value=0, step=1
+    )
+    minimum_balls_bowled = st.sidebar.number_input(
+        "Minimum Balls Bowled", min_value=0, value=0, step=1
+    )
+
 group_columns = [] if individual_player else [player_column]
 if view == "Season-by-Season":
     group_columns = ["Season"] if individual_player else ["Season", player_column]
@@ -330,6 +345,21 @@ else:
         "Economy Rate", "Bowling Strike Rate", "Dot-Ball %",
     ]
     sort_column = "Wickets"
+
+if mode == "Batting":
+    table = table[
+        (table["Runs Scored"] >= minimum_runs)
+        & (table["Balls Faced"] >= minimum_balls_faced)
+    ]
+else:
+    table = table[
+        (table["Wickets"] >= minimum_wickets)
+        & (table["Balls Bowled"] >= minimum_balls_bowled)
+    ]
+
+if table.empty:
+    st.info("No players meet the selected minimum thresholds.")
+    st.stop()
 
 table = table.sort_values(sort_column, ascending=False)
 
