@@ -1,4 +1,3 @@
-
 import re
 from pathlib import Path
 
@@ -128,8 +127,6 @@ for label, column in [
     ("Team", "Team"),
     ("Opponent", "Opponent"),
     ("Venue", "Venue"),
-    ("Toss decision", "Toss Decision"),
-    ("Match winner", "Match Winner"),
 ]:
     if column in data.columns:
         choices = sorted(data[column].dropna().astype(str).unique())
@@ -279,8 +276,6 @@ st.caption(
     f"Overs {over_range[0]}–{over_range[1]}. "
     "Balls Bowled excludes wides and no-balls from over totals."
 )
-st.dataframe(table, use_container_width=True, hide_index=True)
-
 rate_columns = [
     "Batting Average", "Runs per Dismissal", "Strike Rate",
     "Boundary %", "Dot-Ball %", "Bowling Average",
