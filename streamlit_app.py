@@ -19,7 +19,17 @@ else:
     sort_col = "Wickets"
 
 data["season"] = data["season"].astype(str)
-seasons = sorted(data["season"].unique(), key=int, reverse=True)
+import re
+
+def season_sort_key(value):
+    match = re.search(r"\d{4}", str(value))
+    return int(match.group()) if match else 0
+
+seasons = sorted(
+    data["season"].dropna().astype(str).unique(),
+    key=season_sort_key,
+    reverse=True
+)
 
 selected_seasons = st.sidebar.multiselect(
     "Seasons", options=seasons, default=seasons
