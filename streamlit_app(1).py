@@ -278,3 +278,26 @@ st.download_button(
     file_name=f"ipl_{mode.lower()}_stats.csv",
     mime="text/csv",
 )
+
+st.markdown(
+    """
+    <style>
+    .creator-credit {
+        margin-top: 2rem;
+        padding: 1rem 0 0.5rem;
+        border-top: 1px solid rgba(128, 128, 128, 0.25);
+        text-align: center;
+        color: var(--text-color);
+        opacity: 0.72;
+        font-size: 0.9rem;
+        letter-spacing: 0.02em;
+    }
+    .creator-credit strong {
+        font-weight: 650;
+        opacity: 1;
+    }
+    </style>
+    <div class="creator-credit">Created by <strong>Parshva</strong></div>
+    """,
+    unsafe_allow_html=True,
+)
