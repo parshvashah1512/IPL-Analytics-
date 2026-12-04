@@ -14,10 +14,28 @@ if mode == "Batter vs bowler":
     seasons = sorted(matchup["Season"].dropna().astype(str).unique(), reverse=True)
     chosen_seasons = st.sidebar.multiselect("Seasons", seasons, default=seasons)
     matchup = matchup[matchup["Season"].astype(str).isin(chosen_seasons)]
+    if not chosen_seasons:
+        st.info("Select at least one season to view matchup data.")
+        st.stop()
+
     batters = sorted(matchup["Batter"].dropna().unique())
-    batter = st.sidebar.selectbox("Batter", batters)
-    bowlers = sorted(matchup.loc[matchup["Batter"] == batter, "Bowler"].dropna().unique())
-    bowler = st.sidebar.selectbox("Bowler", bowlers)
+    batter = st.sidebar.selectbox(
+        "Batter", batters, index=None, placeholder="Select a batter"
+    )
+    if batter is None:
+        st.info("Select a batter and bowler to view the matchup.")
+        st.stop()
+
+    bowlers = sorted(
+        matchup.loc[matchup["Batter"] == batter, "Bowler"].dropna().unique()
+    )
+    bowler = st.sidebar.selectbox(
+        "Bowler", bowlers, index=None, placeholder="Select a bowler"
+    )
+    if bowler is None:
+        st.info("Select a bowler to view the matchup.")
+        st.stop()
+
     selected = matchup[(matchup["Batter"] == batter) & (matchup["Bowler"] == bowler)]
     total = selected[["Runs", "Balls Faced", "Dismissals"]].sum()
     strike_rate = 100 * total["Runs"] / total["Balls Faced"] if total["Balls Faced"] else 0
@@ -34,7 +52,9 @@ if mode == "Batter vs bowler":
     st.download_button("Download matchup as CSV", selected.to_csv(index=False).encode("utf-8"),
                        file_name="ipl_batter_bowler_matchup.csv", mime="text/csv")
     st.stop()
-view = st.sidebar.radio("View", ["Overall", "Season by season"])
+player_scope = st.sidebar.radio("Player selection", ["Everyone", "Individual"])
+individual_player = player_scope == "Individual"
+view = st.sidebar.radio("Table detail", ["Overall", "Season by season"])
 
 filename = (
     "ipl_batting_by_over.csv"
@@ -136,9 +156,12 @@ for label, column in [
 
 player_column = "Batter" if mode == "Batting" else "Bowler"
 players = sorted(data[player_column].dropna().unique())
-selected_players = st.sidebar.multiselect("Players", players)
-if selected_players:
-    data = data[data[player_column].isin(selected_players)]
+if individual_player:
+    if not players:
+        st.info("No players match the selected filters.")
+        st.stop()
+    selected_player = st.sidebar.selectbox("Player", players)
+    data = data[data[player_column] == selected_player]
 
 if mode == "Batting":
     positions = sorted(
@@ -155,9 +178,9 @@ if data.empty:
     st.info("No records match those filters.")
     st.stop()
 
-group_columns = [player_column]
+group_columns = [] if individual_player else [player_column]
 if view == "Season by season":
-    group_columns = ["Season", player_column]
+    group_columns = ["Season"] if individual_player else ["Season", player_column]
 
 if mode == "Batting":
     table = (
@@ -269,8 +292,15 @@ if view == "Season by season":
 columns = []
 if view == "Season by season":
     columns.append("Season")
-columns += ["Player"] + metrics
+if not individual_player:
+    columns.append("Player")
+columns += metrics
 table = table[columns].round(2)
+
+if individual_player:
+    st.subheader(f"{selected_player} — {mode} performance")
+else:
+    st.subheader(f"{mode} leaderboard")
 
 st.caption(
     f"Overs {over_range[0]}–{over_range[1]}. "
