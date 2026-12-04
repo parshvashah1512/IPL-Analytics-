@@ -429,11 +429,18 @@ formatters = {
     for column in rate_columns
     if column in table.columns
 }
-st.dataframe(
-    table.style.format(formatters, na_rep="—"),
-    use_container_width=True,
-    hide_index=True,
-)
+if view in ("Bowler-by-Bowler", "Batter-by-Batter"):
+    st.dataframe(
+        table,
+        use_container_width=True,
+        hide_index=True,
+    )
+else:
+    st.dataframe(
+        table.style.format(formatters, na_rep="—"),
+        use_container_width=True,
+        hide_index=True,
+    )
 st.download_button(
     "Download table as CSV",
     data=table.to_csv(
