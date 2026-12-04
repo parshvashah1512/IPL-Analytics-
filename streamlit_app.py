@@ -249,8 +249,27 @@ if data.empty:
 
 summary = summarize(data, mode, by_season)
 
+# Qualification slider applies to each displayed row (player, or player-season).
+qualification_col = "Runs Scored" if mode == "Batting" else "Wickets"
+qualification_label = "Minimum Runs" if mode == "Batting" else "Minimum Wickets"
+maximum_qualification = int(summary[qualification_col].max()) if not summary.empty else 0
+slider_max = max(1, maximum_qualification)
+slider_step = 50 if mode == "Batting" else 1
+minimum_qualification = st.sidebar.slider(
+    qualification_label,
+    min_value=0,
+    max_value=slider_max,
+    value=0,
+    step=slider_step,
+    help=(
+        "Keep only players whose total meets this minimum in the selected filters. "
+        "With Season-by-Season enabled, the threshold applies separately to each player-season row."
+    ),
+)
+summary = summary[summary[qualification_col] >= minimum_qualification].reset_index(drop=True)
+
 col1, col2, col3 = st.columns(3)
-col1.metric("Players", f"{data['Player'].nunique():,}")
+col1.metric("Players", f"{summary['Player'].nunique():,}")
 col2.metric("Innings", f"{data[['Match', 'Innings']].drop_duplicates().shape[0]:,}")
 col3.metric("Overs Selected", f"{low_over}–{high_over}")
 
