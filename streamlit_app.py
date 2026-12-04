@@ -128,12 +128,7 @@ def summarize(df, kind, by_season):
         result["Dot-Ball %"] = result["Dot_Balls"].mul(100).div(result["Balls"].replace(0, pd.NA))
         result["Boundary-Ball %"] = result["Boundary Balls"].mul(100).div(result["Balls"].replace(0, pd.NA))
         result = result.rename(columns={"Runs": "Runs Scored", "Balls": "Balls Faced", "Dot_Balls": "Dot Balls"})
-        if "Batting Position" in df.columns:
-            positions = df.groupby(group_cols, dropna=False)["Batting Position"].min().rename("Usual Batting Position")
-            result = result.join(positions)
         columns = (["Season"] if by_season else []) + ["Player", "Innings", "Runs Scored", "Balls Faced", "Dismissals", "Fours", "Sixes", "Boundary Balls", "Dot Balls", "Batting Average", "Strike Rate", "Dot-Ball %", "Boundary-Ball %"]
-        if "Usual Batting Position" in result.columns:
-            columns.append("Usual Batting Position")
         result = result.reset_index()
         sort_col = "Runs Scored"
     else:
@@ -216,7 +211,7 @@ if selected_teams:
     data = data[data["Team"].isin(selected_teams)]
 
 opponents = sorted(data["Opponent"].dropna().unique())
-selected_opponents = st.sidebar.multiselect("Opponent", opponents)
+selected_opponents = st.sidebar.multiselect("Opposition", opponents)
 if selected_opponents:
     data = data[data["Opponent"].isin(selected_opponents)]
 
