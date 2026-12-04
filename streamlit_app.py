@@ -158,15 +158,15 @@ data = data[
 ].copy()
 
 innings_label = (
-    "Batting innings" if mode == "Batting" else "Bowling innings"
+    "Batting Innings" if mode == "Batting" else "Bowling Innings"
 )
 innings_choice = st.sidebar.selectbox(
     innings_label,
-    ["Any", "First innings", "Second innings"],
+    ["Any", "First Innings", "Second Innings"],
 )
-if innings_choice == "First innings":
+if innings_choice == "First Innings":
     data = data[data["Innings"] == 1]
-elif innings_choice == "Second innings":
+elif innings_choice == "Second Innings":
     data = data[data["Innings"] == 2]
 
 for label, column in [
@@ -319,13 +319,16 @@ table = table[columns].round(2)
 
 if individual_player:
     st.subheader(f"{selected_player} — {mode} performance")
+elif mode == "Batting":
+    st.subheader("Batting Leaderboard")
+    st.caption(
+        "Compare batters by runs, batting average, strike rate and other selected batting metrics."
+    )
 else:
-    st.subheader(f"{mode} leaderboard")
-
-st.caption(
-    f"Overs {over_range[0]}–{over_range[1]}. "
-    "Balls Bowled excludes wides and no-balls from over totals."
-)
+    st.subheader("Bowling Leaderboard")
+    st.caption(
+        "Compare bowlers by wickets, bowling average, economy rate and other selected bowling metrics."
+    )
 rate_columns = [
     "Batting Average", "Runs per Dismissal", "Strike Rate",
     "Boundary %", "Dot-Ball %", "Bowling Average",
