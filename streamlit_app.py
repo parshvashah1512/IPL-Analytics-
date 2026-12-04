@@ -105,6 +105,7 @@ if mode == "Batting":
     statistical_views = [
         "Overall", "Season-by-Season", "Venue-by-Venue",
         "Opposition-by-Opposition", "Bowler-by-Bowler",
+        "Position-by-Position",
     ]
 else:
     statistical_views = [
@@ -121,6 +122,8 @@ elif view == "Opposition-by-Opposition":
 elif mode == "Batting" and view == "Bowler-by-Bowler":
     breakdown_column = "Bowler"
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
+elif mode == "Batting" and view == "Position-by-Position":
+    breakdown_column = "Batting Position"
 elif mode == "Bowling" and view == "Batter-by-Batter":
     breakdown_column = "Batter"
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
@@ -288,7 +291,7 @@ if individual_player:
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric", chart_metrics
     )
-elif mode == "Batting":
+elif mode == "Batting" and view == "Position-by-Position":
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric",
         [
@@ -436,6 +439,8 @@ elif view == "Venue-by-Venue":
 elif view == "Opposition-by-Opposition":
     table = table.rename(columns={"Opponent": "Opposition"})
     columns.append("Opposition")
+elif breakdown_column == "Batting Position":
+    columns.append("Batting Position")
 elif breakdown_column == "Bowler":
     columns.append("Bowler")
 elif breakdown_column == "Batter":
@@ -626,7 +631,11 @@ if individual_player:
                 y_label=selected_chart_metric,
             )
 
-    if mode == "Batting" and "Batting Position" in data.columns:
+    if (
+        mode == "Batting"
+        and view == "Position-by-Position"
+        and "Batting Position" in data.columns
+    ):
         position_chart = aggregate_chart(data, "Batting Position").sort_values(
             "Batting Position"
         )
@@ -636,9 +645,27 @@ if individual_player:
                 position_chart.set_index("Batting Position")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
             )
-elif mode == "Batting" and "Batting Position" in data.columns:
-    qualified_players = set(table["Player"].dropna())
-    position_source = data[data["Batter"].isin(qualified_players)]
+elif (
+    mode == "Batting"
+    and view == "Position-by-Position"
+    and "Batting Position" in data.columns
+):
+    qualified_player_positions = set(
+        zip(
+            table["Player"].astype(str),
+            table["Batting Position"].astype(str),
+        )
+    )
+    data_position_keys = pd.Series(
+        list(
+            zip(
+                data["Batter"].astype(str),
+                data["Batting Position"].astype(str),
+            )
+        ),
+        index=data.index,
+    )
+    position_source = data[data_position_keys.isin(qualified_player_positions)]
     position_chart = position_source.groupby(
         "Batting Position", as_index=False
     ).agg(
