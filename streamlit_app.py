@@ -115,17 +115,19 @@ if not selected_seasons or valid_dates.empty:
 
 date_min = valid_dates.min().date()
 date_max = valid_dates.max().date()
-date_range = st.sidebar.date_input(
-    "Match Date Range",
-    value=(date_min, date_max),
+st.sidebar.markdown("**Match Date Range**")
+start_date = st.sidebar.date_input(
+    "Start Date",
+    value=date_min,
     min_value=date_min,
     max_value=date_max,
 )
-
-if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
-    start_date, end_date = date_range
-else:
-    start_date = end_date = date_range
+end_date = st.sidebar.date_input(
+    "End Date",
+    value=date_max,
+    min_value=start_date,
+    max_value=date_max,
+)
 
 over_choice = st.sidebar.selectbox(
     "Over Range",
