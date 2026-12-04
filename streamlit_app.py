@@ -101,9 +101,29 @@ if individual_player:
         st.info("Select a player to view individual performance.")
         st.stop()
 
-view = st.sidebar.radio("Statistical View", ["Overall", "Season-by-Season"])
-if view == "Season-by-Season":
-    view = "Season-by-Season"
+if mode == "Batting":
+    statistical_views = [
+        "Overall", "Season-by-Season", "Venue-by-Venue",
+        "Opposition-by-Opposition", "Bowler-by-Bowler",
+    ]
+else:
+    statistical_views = [
+        "Overall", "Season-by-Season", "Venue-by-Venue",
+        "Opposition-by-Opposition", "Batter-by-Batter",
+    ]
+view = st.sidebar.radio("Statistical View", statistical_views)
+
+breakdown_column = None
+if view == "Venue-by-Venue":
+    breakdown_column = "Venue"
+elif view == "Opposition-by-Opposition":
+    breakdown_column = "Opponent"
+elif mode == "Batting" and view == "Bowler-by-Bowler":
+    breakdown_column = "Bowler"
+    data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
+elif mode == "Bowling" and view == "Batter-by-Batter":
+    breakdown_column = "Batter"
+    data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
 
 data["Season"] = data["Season"].astype(str)
 data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
@@ -240,12 +260,16 @@ else:
         "Minimum Balls Bowled", min_value=0, value=0, step=1
     )
 
-group_columns = [] if individual_player else [player_column]
+group_columns = []
+if not individual_player:
+    group_columns.append(player_column)
 if view == "Season-by-Season":
-    group_columns = ["Season"] if individual_player else ["Season", player_column]
-elif individual_player:
+    group_columns.append("Season")
+elif breakdown_column:
+    group_columns.append(breakdown_column)
+if individual_player and not group_columns:
     data["_Selected Player"] = selected_player
-    group_columns = ["_Selected Player"]
+    group_columns.append("_Selected Player")
 
 if mode == "Batting":
     table = (
@@ -369,6 +393,15 @@ if view == "Season-by-Season":
 columns = []
 if view == "Season-by-Season":
     columns.append("Season")
+elif view == "Venue-by-Venue":
+    columns.append("Venue")
+elif view == "Opposition-by-Opposition":
+    table = table.rename(columns={"Opponent": "Opposition"})
+    columns.append("Opposition")
+elif breakdown_column == "Bowler":
+    columns.append("Bowler")
+elif breakdown_column == "Batter":
+    columns.append("Batter")
 if not individual_player:
     columns.append("Player")
 columns += metrics
