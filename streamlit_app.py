@@ -272,9 +272,6 @@ if individual_player:
             "Bowling Strike Rate", "Dot-Ball %",
         ]
     )
-    chart_breakdown = st.sidebar.selectbox(
-        "Chart Breakdown", ["Season-by-Season", "By Phase"]
-    )
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric", chart_metrics
     )
@@ -470,82 +467,104 @@ st.download_button(
 )
 
 if individual_player:
-    if chart_breakdown == "By Phase":
-        data["Phase"] = data["Over"].map(
-            lambda over: "Powerplay" if over <= 6
-            else "Middle Overs" if over <= 15
-            else "Death Overs"
-        )
-        chart_dimension = "Phase"
-    else:
-        chart_dimension = "Season"
+    def aggregate_chart(source_data, dimension):
+        if mode == "Batting":
+            chart_data = source_data.groupby(dimension, as_index=False).agg(
+                **{
+                    "Runs Scored": ("Runs Scored", "sum"),
+                    "Balls Faced": ("Balls Faced", "sum"),
+                    "Dismissals": ("Dismissals", "sum"),
+                    "4s": ("4s", "sum"),
+                    "6s": ("6s", "sum"),
+                    "Dot Balls": ("Dot Balls", "sum"),
+                }
+            )
+            chart_data["Batting Average"] = (
+                chart_data["Runs Scored"]
+                / chart_data["Dismissals"].replace(0, pd.NA)
+            )
+            chart_data["Strike Rate"] = (
+                100 * chart_data["Runs Scored"]
+                / chart_data["Balls Faced"].replace(0, pd.NA)
+            )
+            chart_data["Boundary-Ball %"] = (
+                100 * (chart_data["4s"] + chart_data["6s"])
+                / chart_data["Balls Faced"].replace(0, pd.NA)
+            )
+            chart_data["Dot-Ball %"] = (
+                100 * chart_data["Dot Balls"]
+                / chart_data["Balls Faced"].replace(0, pd.NA)
+            )
+        else:
+            chart_data = source_data.groupby(dimension, as_index=False).agg(
+                **{
+                    "Wickets": ("Wickets", "sum"),
+                    "Runs Conceded": ("Runs Conceded", "sum"),
+                    "Balls Bowled": ("Balls Bowled", "sum"),
+                    "Dot Balls": ("Dot Balls", "sum"),
+                }
+            )
+            chart_data["Bowling Average"] = (
+                chart_data["Runs Conceded"]
+                / chart_data["Wickets"].replace(0, pd.NA)
+            )
+            chart_data["Economy Rate"] = (
+                6 * chart_data["Runs Conceded"]
+                / chart_data["Balls Bowled"].replace(0, pd.NA)
+            )
+            chart_data["Bowling Strike Rate"] = (
+                chart_data["Balls Bowled"]
+                / chart_data["Wickets"].replace(0, pd.NA)
+            )
+            chart_data["Dot-Ball %"] = (
+                100 * chart_data["Dot Balls"]
+                / chart_data["Balls Bowled"].replace(0, pd.NA)
+            )
+        return chart_data
 
+    seasonal_chart = aggregate_chart(data, "Season").sort_values(
+        "Season", key=lambda values: values.map(season_start)
+    )
+    phase_data = data.copy()
+    phase_data["Phase"] = phase_data["Over"].map(
+        lambda over: "Powerplay" if over <= 6
+        else "Middle Overs" if over <= 15
+        else "Death Overs"
+    )
+    phase_chart = aggregate_chart(phase_data, "Phase")
+    phase_order = ["Powerplay", "Middle Overs", "Death Overs"]
+    phase_chart["Phase"] = pd.Categorical(
+        phase_chart["Phase"], categories=phase_order, ordered=True
+    )
+    phase_chart = phase_chart.sort_values("Phase")
+
+    st.subheader(f"{selected_chart_metric} — Season-by-Season")
+    st.line_chart(
+        seasonal_chart.set_index("Season")[[selected_chart_metric]],
+        y_label=selected_chart_metric,
+    )
+    st.subheader(f"{selected_chart_metric} — By Phase")
+    st.bar_chart(
+        phase_chart.set_index("Phase")[[selected_chart_metric]],
+        y_label=selected_chart_metric,
+    )
+
+    innings_chart = aggregate_chart(data, "Innings")
     if mode == "Batting":
-        seasonal_chart = data.groupby(chart_dimension, as_index=False).agg(
-            **{
-                "Runs Scored": ("Runs Scored", "sum"),
-                "Balls Faced": ("Balls Faced", "sum"),
-                "Dismissals": ("Dismissals", "sum"),
-                "4s": ("4s", "sum"),
-                "6s": ("6s", "sum"),
-                "Dot Balls": ("Dot Balls", "sum"),
-            }
-        )
-        seasonal_chart["Batting Average"] = (
-            seasonal_chart["Runs Scored"]
-            / seasonal_chart["Dismissals"].replace(0, pd.NA)
-        )
-        seasonal_chart["Strike Rate"] = (
-            100 * seasonal_chart["Runs Scored"]
-            / seasonal_chart["Balls Faced"].replace(0, pd.NA)
-        )
-        seasonal_chart["Boundary-Ball %"] = (
-            100 * (seasonal_chart["4s"] + seasonal_chart["6s"])
-            / seasonal_chart["Balls Faced"].replace(0, pd.NA)
-        )
-        seasonal_chart["Dot-Ball %"] = (
-            100 * seasonal_chart["Dot Balls"]
-            / seasonal_chart["Balls Faced"].replace(0, pd.NA)
-        )
+        innings_labels = {1: "Batting First", 2: "Chasing"}
+        innings_order = ["Batting First", "Chasing"]
+        innings_title = "Batting First vs Chasing"
     else:
-        seasonal_chart = data.groupby(chart_dimension, as_index=False).agg(
-            **{
-                "Wickets": ("Wickets", "sum"),
-                "Runs Conceded": ("Runs Conceded", "sum"),
-                "Balls Bowled": ("Balls Bowled", "sum"),
-                "Dot Balls": ("Dot Balls", "sum"),
-            }
-        )
-        seasonal_chart["Bowling Average"] = (
-            seasonal_chart["Runs Conceded"]
-            / seasonal_chart["Wickets"].replace(0, pd.NA)
-        )
-        seasonal_chart["Economy Rate"] = (
-            6 * seasonal_chart["Runs Conceded"]
-            / seasonal_chart["Balls Bowled"].replace(0, pd.NA)
-        )
-        seasonal_chart["Bowling Strike Rate"] = (
-            seasonal_chart["Balls Bowled"]
-            / seasonal_chart["Wickets"].replace(0, pd.NA)
-        )
-        seasonal_chart["Dot-Ball %"] = (
-            100 * seasonal_chart["Dot Balls"]
-            / seasonal_chart["Balls Bowled"].replace(0, pd.NA)
-        )
-
-    if chart_breakdown == "By Phase":
-        phase_order = ["Powerplay", "Middle Overs", "Death Overs"]
-        seasonal_chart["Phase"] = pd.Categorical(
-            seasonal_chart["Phase"], categories=phase_order, ordered=True
-        )
-        seasonal_chart = seasonal_chart.sort_values("Phase")
-        chart_values = seasonal_chart.set_index("Phase")[[selected_chart_metric]]
-        st.subheader(f"{selected_chart_metric} — By Phase")
-        st.bar_chart(chart_values, y_label=selected_chart_metric)
-    else:
-        seasonal_chart = seasonal_chart.sort_values(
-            "Season", key=lambda values: values.map(season_start)
-        )
-        chart_values = seasonal_chart.set_index("Season")[[selected_chart_metric]]
-        st.subheader(f"{selected_chart_metric} — Season-by-Season")
-        st.line_chart(chart_values, y_label=selected_chart_metric)
+        innings_labels = {1: "Bowling First", 2: "Defending a Target"}
+        innings_order = ["Bowling First", "Defending a Target"]
+        innings_title = "Bowling First vs Defending a Target"
+    innings_chart["Innings Context"] = innings_chart["Innings"].map(innings_labels)
+    innings_chart["Innings Context"] = pd.Categorical(
+        innings_chart["Innings Context"], categories=innings_order, ordered=True
+    )
+    innings_chart = innings_chart.sort_values("Innings Context")
+    st.subheader(f"{selected_chart_metric} — {innings_title}")
+    st.bar_chart(
+        innings_chart.set_index("Innings Context")[[selected_chart_metric]],
+        y_label=selected_chart_metric,
+    )
