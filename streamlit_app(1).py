@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="IPL Player Analytics", page_icon="🏏", layout="wide")
+st.set_page_config(page_title="IPL Analytics", page_icon="🏏", layout="wide")
 
 BATTING_FILE = "ipl_batting_by_over.csv"
 BOWLING_FILE = "ipl_bowling_by_over.csv"
@@ -124,14 +124,11 @@ def summarize(df, kind, by_season):
         result = result.join(extras)
         result["Batting Average"] = result["Runs"].div(result["Dismissals"].replace(0, pd.NA))
         result["Strike Rate"] = result["Runs"].mul(100).div(result["Balls"].replace(0, pd.NA))
+        result["Boundary Balls"] = result["Fours"] + result["Sixes"]
         result["Dot-Ball %"] = result["Dot_Balls"].mul(100).div(result["Balls"].replace(0, pd.NA))
+        result["Boundary-Ball %"] = result["Boundary Balls"].mul(100).div(result["Balls"].replace(0, pd.NA))
         result = result.rename(columns={"Runs": "Runs Scored", "Balls": "Balls Faced", "Dot_Balls": "Dot Balls"})
-        if "Batting Position" in df.columns:
-            positions = df.groupby(group_cols, dropna=False)["Batting Position"].min().rename("Usual Batting Position")
-            result = result.join(positions)
-        columns = (["Season"] if by_season else []) + ["Player", "Innings", "Runs Scored", "Balls Faced", "Dismissals", "Fours", "Sixes", "Batting Average", "Strike Rate", "Dot-Ball %"]
-        if "Usual Batting Position" in result.columns:
-            columns.append("Usual Batting Position")
+        columns = (["Season"] if by_season else []) + ["Player", "Innings", "Runs Scored", "Balls Faced", "Dismissals", "Fours", "Sixes", "Boundary Balls", "Dot Balls", "Batting Average", "Strike Rate", "Dot-Ball %", "Boundary-Ball %"]
         result = result.reset_index()
         sort_col = "Runs Scored"
     else:
@@ -154,7 +151,7 @@ def summarize(df, kind, by_season):
 
 def show_table(table, kind):
     rate_columns = [
-        col for col in ["Batting Average", "Strike Rate", "Dot-Ball %", "Bowling Average", "Economy Rate", "Bowling Strike Rate"]
+        col for col in ["Batting Average", "Strike Rate", "Dot-Ball %", "Boundary-Ball %", "Bowling Average", "Economy Rate", "Bowling Strike Rate"]
         if col in table.columns
     ]
     number_format = {col: "{:.2f}" for col in rate_columns}
@@ -166,8 +163,8 @@ def show_table(table, kind):
     )
 
 
-st.title("IPL Player Analytics")
-st.caption("Explore batting and bowling performance by season, opponent, innings, venue, and over range.")
+st.title("IPL Analytics")
+st.caption("IPL batting and bowling stats by season, opposition, innings, venue, and overs.")
 
 mode = st.sidebar.radio("Statistics", ["Batting", "Bowling"])
 source_file = BATTING_FILE if mode == "Batting" else BOWLING_FILE
@@ -214,7 +211,7 @@ if selected_teams:
     data = data[data["Team"].isin(selected_teams)]
 
 opponents = sorted(data["Opponent"].dropna().unique())
-selected_opponents = st.sidebar.multiselect("Opponent", opponents)
+selected_opponents = st.sidebar.multiselect("Opposition", opponents)
 if selected_opponents:
     data = data[data["Opponent"].isin(selected_opponents)]
 
@@ -247,13 +244,31 @@ if data.empty:
 
 summary = summarize(data, mode, by_season)
 
+# Qualification slider applies to each displayed row (player, or player-season).
+qualification_col = "Runs Scored" if mode == "Batting" else "Wickets"
+qualification_label = "Minimum Runs" if mode == "Batting" else "Minimum Wickets"
+maximum_qualification = int(summary[qualification_col].max()) if not summary.empty else 0
+slider_max = max(1, maximum_qualification)
+slider_step = 50 if mode == "Batting" else 1
+minimum_qualification = st.sidebar.slider(
+    qualification_label,
+    min_value=0,
+    max_value=slider_max,
+    value=0,
+    step=slider_step,
+    help=(
+        "Keep only players whose total meets this minimum in the selected filters. "
+        "With Season-by-Season enabled, the threshold applies separately to each player-season row."
+    ),
+)
+summary = summary[summary[qualification_col] >= minimum_qualification].reset_index(drop=True)
+
 col1, col2, col3 = st.columns(3)
-col1.metric("Players", f"{data['Player'].nunique():,}")
+col1.metric("Players", f"{summary['Player'].nunique():,}")
 col2.metric("Innings", f"{data[['Match', 'Innings']].drop_duplicates().shape[0]:,}")
 col3.metric("Overs Selected", f"{low_over}–{high_over}")
 
 st.subheader(f"{mode} Statistics")
-st.caption("Rate statistics are shown to two decimal places. Balls Bowled counts legal deliveries, the standard denominator for bowling rates.")
 show_table(summary, mode)
 
 csv = summary.to_csv(index=False).encode("utf-8")
