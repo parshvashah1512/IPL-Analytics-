@@ -7,15 +7,25 @@ import streamlit as st
 st.set_page_config(page_title="IPL Analytics", layout="wide")
 st.title("IPL Analytics")
 
-st.sidebar.header("Filters")
-mode = st.sidebar.radio("Stats", ["Batting", "Bowling", "Batter vs bowler"])
-if mode == "Batter vs bowler":
+st.sidebar.header("Analysis filters")
+mode = st.sidebar.radio("Performance Analysis", ["Batting", "Bowling", "Batter-Bowler Matchup"])
+if mode == "Batter-Bowler Matchup":
     matchup = pd.read_csv(Path(__file__).with_name("ipl_batter_bowler_matchups.csv"))
     seasons = sorted(matchup["Season"].dropna().astype(str).unique(), reverse=True)
-    chosen_seasons = st.sidebar.multiselect("Seasons", seasons, default=seasons)
+    chosen_seasons = st.sidebar.multiselect("Season(s)", seasons, default=seasons)
     matchup = matchup[matchup["Season"].astype(str).isin(chosen_seasons)]
     if not chosen_seasons:
         st.info("Select at least one season to view matchup data.")
+        st.stop()
+
+    venues = sorted(matchup["Venue"].dropna().unique())
+    selected_venues = st.sidebar.multiselect("Venues", venues)
+    if selected_venues:
+        matchup = matchup[matchup["Venue"].isin(selected_venues)]
+    over_range = st.sidebar.slider("Over range", min_value=1, max_value=20, value=(1, 20))
+    matchup = matchup[matchup["Over"].between(over_range[0], over_range[1])]
+    if matchup.empty:
+        st.info("No matchup records match the selected season, venue, and over range.")
         st.stop()
 
     batters = sorted(matchup["Batter"].dropna().unique())
@@ -37,31 +47,47 @@ if mode == "Batter vs bowler":
         st.stop()
 
     selected = matchup[(matchup["Batter"] == batter) & (matchup["Bowler"] == bowler)]
-    total = selected[["Runs", "Balls Faced", "Dismissals"]].sum()
+    total = selected[["Runs", "Balls Faced", "Wickets"]].sum()
     strike_rate = 100 * total["Runs"] / total["Balls Faced"] if total["Balls Faced"] else 0
     st.subheader(f"{batter} vs {bowler}")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Runs", int(total["Runs"]))
+    c1.metric("Runs scored", int(total["Runs"]))
     c2.metric("Balls faced", int(total["Balls Faced"]))
-    c3.metric("Dismissals", int(total["Dismissals"]))
+    c3.metric("Wickets", int(total["Wickets"]))
     c4.metric("Strike rate", f"{strike_rate:.2f}")
-    by_season = selected.groupby("Season", as_index=False)[["Runs", "Balls Faced", "Dismissals"]].sum()
+    by_season = selected.groupby("Season", as_index=False)[["Runs", "Balls Faced", "Wickets"]].sum()
     by_season["Strike Rate"] = 100 * by_season["Runs"] / by_season["Balls Faced"].replace(0, pd.NA)
-    st.subheader("Season by season")
+    by_season = by_season.rename(columns={"Runs": "Runs scored"})
+    st.subheader("Season-by-Season")
     st.dataframe(by_season.round(2), use_container_width=True, hide_index=True)
-    st.download_button("Download matchup as CSV", selected.to_csv(index=False).encode("utf-8"),
+    st.download_button("Export matchup data", selected.to_csv(index=False).encode("utf-8"),
                        file_name="ipl_batter_bowler_matchup.csv", mime="text/csv")
     st.stop()
-player_scope = st.sidebar.radio("Player selection", ["Everyone", "Individual"])
-individual_player = player_scope == "Individual"
-view = st.sidebar.radio("Table detail", ["Overall", "Season by season"])
-
 filename = (
     "ipl_batting_by_over.csv"
     if mode == "Batting"
     else "ipl_bowling_by_over.csv"
 )
 data = pd.read_csv(Path(__file__).with_name(filename))
+
+player_scope = st.sidebar.radio(
+    "Player Scope", ["All Players", "Individual Player"], index=0
+)
+individual_player = player_scope == "Individual Player"
+player_column = "Batter" if mode == "Batting" else "Bowler"
+selected_player = None
+if individual_player:
+    available_players = sorted(data[player_column].dropna().unique())
+    selected_player = st.sidebar.selectbox(
+        "Player", available_players, index=None, placeholder="Select a player"
+    )
+    if selected_player is None:
+        st.info("Select a player to view individual performance.")
+        st.stop()
+
+view = st.sidebar.radio("Statistical View", ["Overall", "Season-by-Season"])
+if view == "Season-by-Season":
+    view = "Season-by-Season"
 
 data["Season"] = data["Season"].astype(str)
 data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
@@ -79,7 +105,7 @@ seasons = sorted(
     reverse=True,
 )
 selected_seasons = st.sidebar.multiselect(
-    "Seasons", seasons, default=seasons
+    "Season(s)", seasons, default=seasons
 )
 
 valid_dates = data["Date"].dropna()
@@ -90,7 +116,7 @@ if not selected_seasons or valid_dates.empty:
 date_min = valid_dates.min().date()
 date_max = valid_dates.max().date()
 date_range = st.sidebar.date_input(
-    "Date range",
+    "Match Date Range",
     value=(date_min, date_max),
     min_value=date_min,
     max_value=date_max,
@@ -102,7 +128,7 @@ else:
     start_date = end_date = date_range
 
 over_choice = st.sidebar.selectbox(
-    "Overs",
+    "Over Range",
     [
         "All overs (1–20)",
         "Custom range",
@@ -145,7 +171,7 @@ elif innings_choice == "Second innings":
 
 for label, column in [
     ("Team", "Team"),
-    ("Opponent", "Opponent"),
+    ("Opposition", "Opponent"),
     ("Venue", "Venue"),
 ]:
     if column in data.columns:
@@ -154,13 +180,7 @@ for label, column in [
         if selected:
             data = data[data[column].astype(str).isin(selected)]
 
-player_column = "Batter" if mode == "Batting" else "Bowler"
-players = sorted(data[player_column].dropna().unique())
 if individual_player:
-    if not players:
-        st.info("No players match the selected filters.")
-        st.stop()
-    selected_player = st.sidebar.selectbox("Player", players)
     data = data[data[player_column] == selected_player]
 
 if mode == "Batting":
@@ -169,7 +189,7 @@ if mode == "Batting":
         for value in data["Batting Position"].dropna().unique()
     )
     selected_positions = st.sidebar.multiselect(
-        "Batting position", positions
+        "Batting Position", positions
     )
     if selected_positions:
         data = data[data["Batting Position"].isin(selected_positions)]
@@ -179,7 +199,7 @@ if data.empty:
     st.stop()
 
 group_columns = [] if individual_player else [player_column]
-if view == "Season by season":
+if view == "Season-by-Season":
     group_columns = ["Season"] if individual_player else ["Season", player_column]
 elif individual_player:
     data["_Selected Player"] = selected_player
@@ -252,9 +272,7 @@ else:
                 "Balls Bowled": ("Balls Bowled", "sum"),
                 "Wickets": ("Wickets", "sum"),
                 "Dot Balls": ("Dot Balls", "sum"),
-                "Wides": ("Wides", "sum"),
-                "No Balls": ("No Balls", "sum"),
-            },
+                    },
         )
     )
 
@@ -283,17 +301,16 @@ else:
         "Bowling Innings", "Overs Bowled", "Balls Bowled",
         "Runs Conceded", "Wickets", "Bowling Average",
         "Economy Rate", "Bowling Strike Rate", "Dot-Ball %",
-        "Wides", "No Balls",
     ]
     sort_column = "Wickets"
 
 table = table.sort_values(sort_column, ascending=False)
 
-if view == "Season by season":
+if view == "Season-by-Season":
     table = table.sort_values(["Season", sort_column], ascending=[False, False])
 
 columns = []
-if view == "Season by season":
+if view == "Season-by-Season":
     columns.append("Season")
 if not individual_player:
     columns.append("Player")
