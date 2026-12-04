@@ -291,7 +291,7 @@ if individual_player:
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric", chart_metrics
     )
-elif mode == "Batting" and view == "Position-by-Position":
+elif mode == "Batting":
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric",
         [
@@ -633,7 +633,6 @@ if individual_player:
 
     if (
         mode == "Batting"
-        and view == "Position-by-Position"
         and "Batting Position" in data.columns
     ):
         position_chart = aggregate_chart(data, "Batting Position").sort_values(
@@ -647,25 +646,27 @@ if individual_player:
             )
 elif (
     mode == "Batting"
-    and view == "Position-by-Position"
     and "Batting Position" in data.columns
 ):
-    qualified_player_positions = set(
-        zip(
-            table["Player"].astype(str),
-            table["Batting Position"].astype(str),
-        )
-    )
-    data_position_keys = pd.Series(
-        list(
+    qualified_players = set(table["Player"].dropna().astype(str))
+    position_source = data[data["Batter"].astype(str).isin(qualified_players)]
+    if view == "Position-by-Position":
+        qualified_player_positions = set(
             zip(
-                data["Batter"].astype(str),
-                data["Batting Position"].astype(str),
+                table["Player"].astype(str),
+                table["Batting Position"].astype(str),
             )
-        ),
-        index=data.index,
-    )
-    position_source = data[data_position_keys.isin(qualified_player_positions)]
+        )
+        data_position_keys = pd.Series(
+            list(
+                zip(
+                    data["Batter"].astype(str),
+                    data["Batting Position"].astype(str),
+                )
+            ),
+            index=data.index,
+        )
+        position_source = data[data_position_keys.isin(qualified_player_positions)]
     position_chart = position_source.groupby(
         "Batting Position", as_index=False
     ).agg(
