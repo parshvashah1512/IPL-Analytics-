@@ -10,199 +10,262 @@ st.title("IPL Analytics")
 
 st.sidebar.header("Filters")
 mode = st.sidebar.radio("Stats", ["Batting", "Bowling"])
-view = st.sidebar.radio("View", ["Overall", "Phase-wise"])
-display_mode = st.sidebar.radio("Display", ["Leaderboard", "Single player"])
+view = st.sidebar.radio("View", ["Overall", "Season by season"])
 
-if mode == "Batting":
-    overall_file = "ipl_player_season_stats.csv"
-    phase_file = "ipl_batting_phase.csv"
-    sort_column = "Runs Scored"
-else:
-    overall_file = "ipl_bowler_season_stats.csv"
-    phase_file = "ipl_bowling_phase.csv"
-    sort_column = "Wickets"
-
-filename = overall_file if view == "Overall" else phase_file
+filename = (
+    "ipl_batting_by_over.csv"
+    if mode == "Batting"
+    else "ipl_bowling_by_over.csv"
+)
 data = pd.read_csv(Path(__file__).with_name(filename))
-data["Season"] = data["Season"].astype(str)
 
-def season_sort_key(value):
-    match = re.search(r"\d{4}", str(value))
+data["Season"] = data["Season"].astype(str)
+data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
+data["Innings Key"] = (
+    data["Match"].astype(str) + "_" + data["Innings"].astype(str)
+)
+
+def season_start(season):
+    match = re.search(r"\d{4}", str(season))
     return int(match.group()) if match else 0
 
-seasons = sorted(data["Season"].dropna().unique(), key=season_sort_key)
+seasons = sorted(
+    data["Season"].dropna().unique(),
+    key=season_start,
+    reverse=True,
+)
 selected_seasons = st.sidebar.multiselect(
     "Seasons", seasons, default=seasons
 )
 
-if not selected_seasons:
-    st.info("Select at least one season.")
+valid_dates = data["Date"].dropna()
+if not selected_seasons or valid_dates.empty:
+    st.info("Select a season with available match data.")
     st.stop()
 
-data = data[data["Season"].isin(selected_seasons)].copy()
-st.caption("Seasons: " + ", ".join(selected_seasons))
+date_min = valid_dates.min().date()
+date_max = valid_dates.max().date()
+date_range = st.sidebar.date_input(
+    "Date range",
+    value=(date_min, date_max),
+    min_value=date_min,
+    max_value=date_max,
+)
 
-selected_player = None
-if display_mode == "Single player":
-    players = sorted(data["Player"].dropna().unique())
-    if not players:
-        st.info("No players match the selected filters.")
-        st.stop()
-    selected_player = st.sidebar.selectbox("Player", players)
-    data = data[data["Player"] == selected_player]
+if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+    start_date, end_date = date_range
+else:
+    start_date = end_date = date_range
 
-selected_phases = []
-combine_phases = False
+over_choice = st.sidebar.selectbox(
+    "Overs",
+    [
+        "All overs (1–20)",
+        "Custom range",
+        "Powerplay (1–6)",
+        "Middle (7–15)",
+        "Death (16–20)",
+    ],
+)
 
-if view == "Phase-wise":
-    phase_order = ["Powerplay", "Middle", "Death"]
-    selected_phases = st.sidebar.multiselect(
-        "Phases", phase_order, default=phase_order
+if over_choice == "Custom range":
+    over_range = st.sidebar.slider(
+        "Over range", min_value=1, max_value=20, value=(1, 20)
     )
-    if not selected_phases:
-        st.info("Select at least one phase.")
-        st.stop()
+elif over_choice == "Powerplay (1–6)":
+    over_range = (1, 6)
+elif over_choice == "Middle (7–15)":
+    over_range = (7, 15)
+elif over_choice == "Death (16–20)":
+    over_range = (16, 20)
+else:
+    over_range = (1, 20)
 
-    combine_phases = st.sidebar.checkbox(
-        "Combine selected phases", value=False
-    )
-    data = data[data["Phase"].isin(selected_phases)].copy()
+data = data[
+    data["Season"].isin(selected_seasons)
+    & data["Date"].dt.date.between(start_date, end_date)
+    & data["Over"].between(over_range[0], over_range[1])
+].copy()
+
+innings_label = (
+    "Batting innings" if mode == "Batting" else "Bowling innings"
+)
+innings_choice = st.sidebar.selectbox(
+    innings_label,
+    ["Any", "First innings", "Second innings"],
+)
+if innings_choice == "First innings":
+    data = data[data["Innings"] == 1]
+elif innings_choice == "Second innings":
+    data = data[data["Innings"] == 2]
+
+for label, column in [
+    ("Team", "Team"),
+    ("Opponent", "Opponent"),
+    ("Venue", "Venue"),
+    ("Toss decision", "Toss Decision"),
+    ("Match winner", "Match Winner"),
+]:
+    if column in data.columns:
+        choices = sorted(data[column].dropna().astype(str).unique())
+        selected = st.sidebar.multiselect(label, choices)
+        if selected:
+            data = data[data[column].astype(str).isin(selected)]
+
+player_column = "Batter" if mode == "Batting" else "Bowler"
+players = sorted(data[player_column].dropna().unique())
+selected_players = st.sidebar.multiselect("Players", players)
+if selected_players:
+    data = data[data[player_column].isin(selected_players)]
 
 if mode == "Batting":
-    if view == "Overall":
-        sum_columns = [
-            "Innings", "Runs Scored", "Balls Faced", "Dismissals",
-            "Not Outs", "4s", "6s",
-        ]
-    else:
-        sum_columns = [
-            "Innings", "Runs Scored", "Balls Faced",
-            "Dismissals", "4s", "6s",
-        ]
-else:
-    sum_columns = [
-        "Bowling Innings", "Runs Conceded", "Legal Balls", "Wickets",
-    ]
+    positions = sorted(
+        int(value)
+        for value in data["Batting Position"].dropna().unique()
+    )
+    selected_positions = st.sidebar.multiselect(
+        "Batting position", positions
+    )
+    if selected_positions:
+        data = data[data["Batting Position"].isin(selected_positions)]
 
-if view == "Overall":
-    group_columns = [] if display_mode == "Single player" else ["Player"]
-elif combine_phases:
-    group_columns = [] if display_mode == "Single player" else ["Player"]
-else:
-    group_columns = ["Phase"]
-    if display_mode == "Leaderboard":
-        group_columns = ["Player", "Phase"]
+if data.empty:
+    st.info("No records match those filters.")
+    st.stop()
 
-# Do not add phase-innings together when combining phases:
-# one batting or bowling innings can cover more than one phase.
-if view == "Phase-wise" and combine_phases:
-    sum_columns = [
-        column for column in sum_columns
-        if column not in ("Innings", "Bowling Innings")
-    ]
-
-if group_columns:
-    table = data.groupby(group_columns, as_index=False)[sum_columns].sum()
-else:
-    table = pd.DataFrame([
-        {column: data[column].sum() for column in sum_columns}
-    ])
-
-if view == "Phase-wise" and combine_phases:
-    table.insert(0, "Phases", " + ".join(selected_phases))
+group_columns = [player_column]
+if view == "Season by season":
+    group_columns = ["Season", player_column]
 
 if mode == "Batting":
-    table["Batting Average"] = (
-        table["Runs Scored"] / table["Dismissals"].replace(0, pd.NA)
+    table = (
+        data.groupby(group_columns, as_index=False)
+        .agg(
+            Innings=("Innings Key", "nunique"),
+            **{
+                "Runs Scored": ("Runs Scored", "sum"),
+                "Balls Faced": ("Balls Faced", "sum"),
+                "Dismissals": ("Dismissals", "sum"),
+                "4s": ("4s", "sum"),
+                "6s": ("6s", "sum"),
+                "Dot Balls": ("Dot Balls", "sum"),
+            },
+        )
     )
+
     table["Strike Rate"] = (
-        100 * table["Runs Scored"] / table["Balls Faced"].replace(0, pd.NA)
+        100 * table["Runs Scored"]
+        / table["Balls Faced"].replace(0, pd.NA)
+    )
+    table["Boundary %"] = (
+        100 * (4 * table["4s"] + 6 * table["6s"])
+        / table["Runs Scored"].replace(0, pd.NA)
+    )
+    table["Dot-Ball %"] = (
+        100 * table["Dot Balls"]
+        / table["Balls Faced"].replace(0, pd.NA)
     )
 
-    if view == "Overall":
-        columns = [
-            "Innings", "Runs Scored", "Balls Faced", "Dismissals",
-            "Not Outs", "4s", "6s", "Batting Average", "Strike Rate",
-        ]
+    full_over_range = over_range == (1, 20)
+    if full_over_range:
+        table["Not Outs"] = table["Innings"] - table["Dismissals"]
+        table["Batting Average"] = (
+            table["Runs Scored"]
+            / table["Dismissals"].replace(0, pd.NA)
+        )
+        innings_name = "Innings"
     else:
-        table = table.drop(columns=["Batting Average"], errors="ignore")
-        if not combine_phases:
-            table = table.rename(columns={"Innings": "Phase Innings"})
-            columns = [
-                "Phase Innings", "Runs Scored", "Balls Faced",
-                "Dismissals", "4s", "6s", "Strike Rate",
-            ]
-        else:
-            columns = [
-                "Runs Scored", "Balls Faced", "Dismissals",
-                "4s", "6s", "Strike Rate",
-            ]
+        table = table.rename(columns={"Innings": "Innings in Range"})
+        table["Runs per Dismissal"] = (
+            table["Runs Scored"]
+            / table["Dismissals"].replace(0, pd.NA)
+        )
+        innings_name = "Innings in Range"
+
+    table = table.rename(columns={player_column: "Player"})
+    metrics = [
+        innings_name, "Runs Scored", "Balls Faced", "Dismissals",
+        "4s", "6s",
+    ]
+    if full_over_range:
+        metrics += ["Not Outs", "Batting Average"]
+    else:
+        metrics += ["Runs per Dismissal"]
+    metrics += ["Strike Rate", "Boundary %", "Dot-Ball %"]
+    sort_column = "Runs Scored"
+
 else:
-    table["Bowling Average"] = (
-        table["Runs Conceded"] / table["Wickets"].replace(0, pd.NA)
+    table = (
+        data.groupby(group_columns, as_index=False)
+        .agg(
+            **{
+                "Bowling Innings": ("Innings Key", "nunique"),
+                "Runs Conceded": ("Runs Conceded", "sum"),
+                "Balls Bowled": ("Balls Bowled", "sum"),
+                "Wickets": ("Wickets", "sum"),
+                "Dot Balls": ("Dot Balls", "sum"),
+                "Wides": ("Wides", "sum"),
+                "No Balls": ("No Balls", "sum"),
+            },
+        )
     )
-    table["Economy Rate"] = (
-        6 * table["Runs Conceded"] / table["Legal Balls"].replace(0, pd.NA)
-    )
-    table["Bowling Strike Rate"] = (
-        table["Legal Balls"] / table["Wickets"].replace(0, pd.NA)
-    )
-    table["Overs Bowled"] = table["Legal Balls"].apply(
+
+    table["Overs Bowled"] = table["Balls Bowled"].apply(
         lambda balls: f"{int(balls) // 6}.{int(balls) % 6}"
     )
+    table["Bowling Average"] = (
+        table["Runs Conceded"]
+        / table["Wickets"].replace(0, pd.NA)
+    )
+    table["Economy Rate"] = (
+        6 * table["Runs Conceded"]
+        / table["Balls Bowled"].replace(0, pd.NA)
+    )
+    table["Bowling Strike Rate"] = (
+        table["Balls Bowled"]
+        / table["Wickets"].replace(0, pd.NA)
+    )
+    table["Dot-Ball %"] = (
+        100 * table["Dot Balls"]
+        / table["Balls Bowled"].replace(0, pd.NA)
+    )
 
-    if view == "Phase-wise" and not combine_phases:
-        table = table.rename({
-            "Bowling Innings": "Phase Bowling Innings"
-        }, axis=1)
-        innings_column = "Phase Bowling Innings"
-    elif view == "Overall":
-        innings_column = "Bowling Innings"
-    else:
-        innings_column = None
-
-    columns = []
-    if innings_column:
-        columns.append(innings_column)
-    columns += [
-        "Overs Bowled", "Legal Balls", "Runs Conceded", "Wickets",
-        "Bowling Average", "Economy Rate", "Bowling Strike Rate",
+    table = table.rename(columns={player_column: "Player"})
+    metrics = [
+        "Bowling Innings", "Overs Bowled", "Balls Bowled",
+        "Runs Conceded", "Wickets", "Bowling Average",
+        "Economy Rate", "Bowling Strike Rate", "Dot-Ball %",
+        "Wides", "No Balls",
     ]
+    sort_column = "Wickets"
 
-if view == "Phase-wise" and not combine_phases:
-    phase_order_map = {"Powerplay": 0, "Middle": 1, "Death": 2}
-    table["_Phase Order"] = table["Phase"].map(phase_order_map)
-    table = table.sort_values(
-        ["_Phase Order", sort_column], ascending=[True, False]
-    ).drop(columns="_Phase Order")
-else:
-    table = table.sort_values(sort_column, ascending=False)
+table = table.sort_values(sort_column, ascending=False)
 
-if display_mode == "Leaderboard":
-    columns = ["Player"] + columns
-if view == "Phase-wise" and not combine_phases:
-    columns = ["Phase"] + columns
-if view == "Phase-wise" and combine_phases:
-    columns = ["Phases"] + columns
+if view == "Season by season":
+    table = table.sort_values(["Season", sort_column], ascending=[False, False])
 
+columns = []
+if view == "Season by season":
+    columns.append("Season")
+columns += ["Player"] + metrics
 table = table[columns].round(2)
 
-if display_mode == "Single player":
-    st.subheader(selected_player)
-else:
-    st.subheader(f"{mode} leaderboard")
-
-rate_columns = (
-    ["Batting Average", "Strike Rate"]
-    if mode == "Batting"
-    else ["Bowling Average", "Economy Rate", "Bowling Strike Rate"]
+st.caption(
+    f"Overs {over_range[0]}–{over_range[1]}. "
+    "Balls Bowled excludes wides and no-balls from over totals."
 )
+st.dataframe(table, use_container_width=True, hide_index=True)
+
+rate_columns = [
+    "Batting Average", "Runs per Dismissal", "Strike Rate",
+    "Boundary %", "Dot-Ball %", "Bowling Average",
+    "Economy Rate", "Bowling Strike Rate",
+]
 formatters = {
     column: "{:.2f}"
     for column in rate_columns
     if column in table.columns
 }
-
 st.dataframe(
     table.style.format(formatters, na_rep="—"),
     use_container_width=True,
@@ -210,7 +273,9 @@ st.dataframe(
 )
 st.download_button(
     "Download table as CSV",
-    data=table.to_csv(index=False, float_format="%.2f").encode("utf-8"),
+    data=table.to_csv(
+        index=False, float_format="%.2f"
+    ).encode("utf-8"),
     file_name=f"ipl_{mode.lower()}_stats.csv",
     mime="text/csv",
 )
