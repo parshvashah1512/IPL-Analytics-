@@ -181,6 +181,9 @@ if data.empty:
 group_columns = [] if individual_player else [player_column]
 if view == "Season by season":
     group_columns = ["Season"] if individual_player else ["Season", player_column]
+elif individual_player:
+    data["_Selected Player"] = selected_player
+    group_columns = ["_Selected Player"]
 
 if mode == "Batting":
     table = (
