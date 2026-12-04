@@ -288,6 +288,15 @@ if individual_player:
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric", chart_metrics
     )
+elif mode == "Batting":
+    selected_chart_metric = st.sidebar.selectbox(
+        "Chart Metric",
+        [
+            "Runs Scored", "Batting Average", "Strike Rate",
+            "Boundary-Ball %", "Dot-Ball %",
+        ],
+        index=1,
+    )
 
 group_columns = []
 if not individual_player:
@@ -582,24 +591,25 @@ if individual_player:
         y_label=selected_chart_metric,
     )
 
-    result_data = data[
-        data["Match Winner"].notna() & data["Match Winner"].ne("")
-    ].copy()
-    result_data["Team Result"] = "Team Lost"
-    result_data.loc[
-        result_data["Team"] == result_data["Match Winner"], "Team Result"
-    ] = "Team Won"
-    result_chart = aggregate_chart(result_data, "Team Result")
-    result_order = ["Team Won", "Team Lost"]
-    result_chart["Team Result"] = pd.Categorical(
-        result_chart["Team Result"], categories=result_order, ordered=True
-    )
-    result_chart = result_chart.sort_values("Team Result")
-    st.subheader(f"{selected_chart_metric} — Performance by Match Result")
-    st.bar_chart(
-        result_chart.set_index("Team Result")[[selected_chart_metric]],
-        y_label=selected_chart_metric,
-    )
+    if "Match Winner" in data.columns:
+        result_data = data[
+            data["Match Winner"].notna() & data["Match Winner"].ne("")
+        ].copy()
+        result_data["Team Result"] = "Team Lost"
+        result_data.loc[
+            result_data["Team"] == result_data["Match Winner"], "Team Result"
+        ] = "Team Won"
+        result_chart = aggregate_chart(result_data, "Team Result")
+        result_order = ["Team Won", "Team Lost"]
+        result_chart["Team Result"] = pd.Categorical(
+            result_chart["Team Result"], categories=result_order, ordered=True
+        )
+        result_chart = result_chart.sort_values("Team Result")
+        st.subheader(f"{selected_chart_metric} — Performance by Match Result")
+        st.bar_chart(
+            result_chart.set_index("Team Result")[[selected_chart_metric]],
+            y_label=selected_chart_metric,
+        )
 
     for dimension, chart_title in [
         ("Venue", "Performance by Venue"),
@@ -615,3 +625,56 @@ if individual_player:
                 dimension_chart.set_index(dimension)[[selected_chart_metric]],
                 y_label=selected_chart_metric,
             )
+
+    if mode == "Batting" and "Batting Position" in data.columns:
+        position_chart = aggregate_chart(data, "Batting Position").sort_values(
+            "Batting Position"
+        )
+        if not position_chart.empty:
+            st.subheader(f"{selected_chart_metric} — Performance by Batting Position")
+            st.bar_chart(
+                position_chart.set_index("Batting Position")[[selected_chart_metric]],
+                y_label=selected_chart_metric,
+            )
+elif mode == "Batting" and "Batting Position" in data.columns:
+    qualified_players = set(table["Player"].dropna())
+    position_source = data[data["Batter"].isin(qualified_players)]
+    position_chart = position_source.groupby(
+        "Batting Position", as_index=False
+    ).agg(
+        **{
+            "Runs Scored": ("Runs Scored", "sum"),
+            "Balls Faced": ("Balls Faced", "sum"),
+            "Dismissals": ("Dismissals", "sum"),
+            "4s": ("4s", "sum"),
+            "6s": ("6s", "sum"),
+            "Dot Balls": ("Dot Balls", "sum"),
+        }
+    )
+    position_chart["Batting Average"] = (
+        position_chart["Runs Scored"]
+        / position_chart["Dismissals"].replace(0, pd.NA)
+    )
+    position_chart["Strike Rate"] = (
+        100 * position_chart["Runs Scored"]
+        / position_chart["Balls Faced"].replace(0, pd.NA)
+    )
+    position_chart["Boundary-Ball %"] = (
+        100 * (position_chart["4s"] + position_chart["6s"])
+        / position_chart["Balls Faced"].replace(0, pd.NA)
+    )
+    position_chart["Dot-Ball %"] = (
+        100 * position_chart["Dot Balls"]
+        / position_chart["Balls Faced"].replace(0, pd.NA)
+    )
+    position_chart = position_chart.sort_values("Batting Position")
+    if not position_chart.empty:
+        st.subheader(f"{selected_chart_metric} — Performance by Batting Position")
+        st.caption(
+            "Aggregated across players who meet the selected minimum thresholds."
+        )
+        st.bar_chart(
+            position_chart.set_index("Batting Position")[[selected_chart_metric]],
+            y_label=selected_chart_metric,
+        )
+
