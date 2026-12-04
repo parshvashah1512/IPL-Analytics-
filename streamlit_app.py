@@ -241,6 +241,19 @@ if mode == "Batting":
     if selected_positions:
         data = data[data["Batting Position"].isin(selected_positions)]
 
+if not individual_player:
+    team_result = st.sidebar.selectbox(
+        "Team Result", ["All Results", "Team Won", "Team Lost"]
+    )
+    if team_result == "Team Won":
+        data = data[data["Team"] == data["Match Winner"]]
+    elif team_result == "Team Lost":
+        data = data[
+            data["Match Winner"].notna()
+            & data["Match Winner"].ne("")
+            & data["Team"].ne(data["Match Winner"])
+        ]
+
 if data.empty:
     st.info("No records match those filters.")
     st.stop()
@@ -566,5 +579,24 @@ if individual_player:
     st.subheader(f"{selected_chart_metric} — {innings_title}")
     st.bar_chart(
         innings_chart.set_index("Innings Context")[[selected_chart_metric]],
+        y_label=selected_chart_metric,
+    )
+
+    result_data = data[
+        data["Match Winner"].notna() & data["Match Winner"].ne("")
+    ].copy()
+    result_data["Team Result"] = "Team Lost"
+    result_data.loc[
+        result_data["Team"] == result_data["Match Winner"], "Team Result"
+    ] = "Team Won"
+    result_chart = aggregate_chart(result_data, "Team Result")
+    result_order = ["Team Won", "Team Lost"]
+    result_chart["Team Result"] = pd.Categorical(
+        result_chart["Team Result"], categories=result_order, ordered=True
+    )
+    result_chart = result_chart.sort_values("Team Result")
+    st.subheader(f"{selected_chart_metric} — Performance by Match Result")
+    st.bar_chart(
+        result_chart.set_index("Team Result")[[selected_chart_metric]],
         y_label=selected_chart_metric,
     )
