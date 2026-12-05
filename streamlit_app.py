@@ -1007,11 +1007,15 @@ if mode == "Batting":
         data = data[data["Bowling Type"].isin(selected_bowling_types)]
 
 player_scope = st.sidebar.radio(
-    "Player Scope", ["All Players", "Individual Player"], index=0
+    "Player Scope",
+    ["All Players", "Individual Player", "Player Comparison"],
+    index=0,
 )
 individual_player = player_scope == "Individual Player"
+comparison_mode = player_scope == "Player Comparison"
 player_column = "Batter" if mode == "Batting" else "Bowler"
 selected_player = None
+selected_comparison_players = []
 if individual_player:
     available_players = sorted(data[player_column].dropna().unique())
     selected_player = st.sidebar.selectbox(
@@ -1019,6 +1023,17 @@ if individual_player:
     )
     if selected_player is None:
         st.info("Select a player to view individual performance.")
+        st.stop()
+elif comparison_mode:
+    available_players = sorted(data[player_column].dropna().unique())
+    selected_comparison_players = st.sidebar.multiselect(
+        "Players to Compare",
+        available_players,
+        default=[],
+        placeholder="Select at least two players",
+    )
+    if len(selected_comparison_players) < 2:
+        st.info("Select at least two players to compare their performance.")
         st.stop()
 
 if mode == "Batting":
@@ -1159,6 +1174,8 @@ for label, column in [
 
 if individual_player:
     data = data[data[player_column] == selected_player]
+elif comparison_mode:
+    data = data[data[player_column].isin(selected_comparison_players)]
 
 if mode == "Batting":
     positions = sorted(
@@ -1217,6 +1234,23 @@ if individual_player:
     )
     selected_chart_metric = st.sidebar.selectbox(
         "Chart Metric", chart_metrics
+    )
+elif comparison_mode:
+    if mode == "Batting":
+        comparison_chart_metrics = [
+            "Runs Scored",
+            "Batting Average" if over_range == (1, 20) else "Runs per Dismissal",
+            "Strike Rate",
+            "Boundary-Ball %",
+            "Dot-Ball %",
+        ]
+    else:
+        comparison_chart_metrics = [
+            "Wickets", "Bowling Average", "Economy Rate",
+            "Bowling Strike Rate", "Dot-Ball %",
+        ]
+    selected_chart_metric = st.sidebar.selectbox(
+        "Comparison Metric", comparison_chart_metrics
     )
 elif mode == "Batting":
     selected_chart_metric = st.sidebar.selectbox(
@@ -1377,7 +1411,9 @@ if not individual_player:
 columns += metrics
 table = table[columns].round(2)
 
-if individual_player:
+if comparison_mode:
+    st.subheader("Player Comparison")
+elif individual_player:
     st.subheader(f"{selected_player} — {mode} performance")
 elif mode == "Batting":
     st.subheader("Batting Leaderboard")
@@ -1616,6 +1652,30 @@ if individual_player:
                 type_chart.set_index("Bowling Type")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
             )
+elif comparison_mode:
+    st.subheader(f"{selected_chart_metric} — Player Comparison")
+    chart_dimensions = [
+        column
+        for column in [
+            "Season", "Venue", "Opposition", "Bowler", "Batter",
+            "Batting Position",
+        ]
+        if column in table.columns
+    ]
+    if chart_dimensions:
+        chart_dimension = chart_dimensions[0]
+        comparison_chart = table.pivot(
+            index=chart_dimension,
+            columns="Player",
+            values=selected_chart_metric,
+        )
+        if chart_dimension == "Season":
+            comparison_chart = comparison_chart.sort_index(
+                key=lambda values: values.map(season_start)
+            )
+    else:
+        comparison_chart = table.set_index("Player")[[selected_chart_metric]]
+    st.bar_chart(comparison_chart, y_label=selected_chart_metric)
 elif (
     mode == "Batting"
     and "Batting Position" in data.columns
