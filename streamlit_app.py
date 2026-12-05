@@ -908,6 +908,41 @@ mode = st.sidebar.radio(
         "Match Scorecard", "Team Analysis", "Team Comparison",
     ],
 )
+
+
+def classify_team_match_result(match, selected_team):
+    teams = match.get("teams", [])
+    result_text = str(match.get("result", "")).strip()
+    result_lower = result_text.lower()
+    outcome_result = str(match.get("outcome_result", "")).strip().lower()
+    is_no_result = (
+        outcome_result in {"no result", "abandoned", "n/r", "nr"}
+        or result_lower in {"no result", "abandoned", "n/r", "nr"}
+    )
+    if is_no_result:
+        return "No Result"
+
+    is_tied_score = (
+        outcome_result in {"tie", "tied"}
+        or result_lower in {"tie", "tied"}
+        or result_lower.startswith("match tied")
+    )
+    winner = match.get("winner")
+    if winner not in teams:
+        winner = next(
+            (team for team in teams if result_text.startswith(f"{team} won")),
+            None,
+        )
+
+    if winner == selected_team:
+        return "Super Over Win" if is_tied_score else "Win"
+    if winner in teams:
+        return "Super Over Loss" if is_tied_score else "Loss"
+    if is_tied_score:
+        return "Tie"
+    return "No Result"
+
+
 if mode == "Match Scorecard":
     scorecard_path = Path(__file__).with_name("ipl_match_scorecards.json")
     if not scorecard_path.exists():
@@ -960,6 +995,8 @@ if mode == "Match Scorecard":
     st.subheader(" vs ".join(selected_match["teams"]))
     st.write(f"{selected_match['date']} · {selected_match['venue']}")
     st.write(selected_match["result"])
+    if selected_match.get("result_detail"):
+        st.caption(selected_match["result_detail"])
 
     extra_labels = {
         "byes": "b", "legbyes": "lb", "wides": "w",
@@ -1070,19 +1107,23 @@ if mode == "Team Analysis":
             record = seasonal_records.setdefault(
                 season,
                 {"Matches": 0, "Wins": 0, "Losses": 0, "Ties": 0,
-                 "No Results": 0, "Team Totals": []},
+                 "No Results": 0, "Super Over Wins": 0,
+                 "Super Over Losses": 0, "Team Totals": []},
             )
             record["Matches"] += 1
-            winner = match.get("winner")
-            result_text = str(match.get("result", "")).strip()
-            if winner == selected_team:
+            result_status = classify_team_match_result(match, selected_team)
+            if result_status in {"Win", "Super Over Win"}:
                 record["Wins"] += 1
-            elif winner in match["teams"]:
+            elif result_status in {"Loss", "Super Over Loss"}:
                 record["Losses"] += 1
-            elif "tie" in result_text.lower():
+            elif result_status == "Tie":
                 record["Ties"] += 1
             else:
                 record["No Results"] += 1
+            if result_status == "Super Over Win":
+                record["Super Over Wins"] += 1
+            elif result_status == "Super Over Loss":
+                record["Super Over Losses"] += 1
             for innings in match["innings"][:2]:
                 if innings["team"] == selected_team:
                     record["Team Totals"].append(innings["total"])
@@ -1098,6 +1139,8 @@ if mode == "Team Analysis":
                     "Losses": record["Losses"],
                     "Ties": record["Ties"],
                     "No Results": record["No Results"],
+                    "Super Over Wins": record["Super Over Wins"],
+                    "Super Over Losses": record["Super Over Losses"],
                     "Win %": (
                         100 * record["Wins"] / decisions if decisions else pd.NA
                     ),
@@ -1137,17 +1180,7 @@ if mode == "Team Analysis":
             opponent = next(
                 team for team in match["teams"] if team != selected_team
             )
-            winner = match.get("winner")
-            if not winner:
-                result_text = str(match.get("result", "")).strip()
-                winner = next(
-                    (
-                        team for team in match["teams"]
-                        if result_text.startswith(f"{team} won")
-                    ),
-                    None,
-                )
-            result_text = str(match.get("result", "")).lower()
+            result_status = classify_team_match_result(match, selected_team)
             team_innings_for_match = next(
                 (
                     innings for innings in match["innings"][:2]
@@ -1159,12 +1192,7 @@ if mode == "Team Analysis":
                 {
                     "Match ID": match["match_id"],
                     "Opposition": opponent,
-                    "Result": (
-                        "Win" if winner == selected_team
-                        else "Loss" if winner in match["teams"]
-                        else "Tie" if "tie" in result_text
-                        else "No Result"
-                    ),
+                    "Result": result_status,
                     "Team Total": (
                         team_innings_for_match["total"]
                         if team_innings_for_match else None
@@ -1180,11 +1208,13 @@ if mode == "Team Analysis":
             "Opposition", as_index=False
         ).agg(
             Matches=("Match ID", "nunique"),
-            Wins=("Result", lambda values: int((values == "Win").sum())),
-            Losses=("Result", lambda values: int((values == "Loss").sum())),
+            Wins=("Result", lambda values: int(values.isin(["Win", "Super Over Win"]).sum())),
+            Losses=("Result", lambda values: int(values.isin(["Loss", "Super Over Loss"]).sum())),
             Ties=("Result", lambda values: int((values == "Tie").sum())),
             **{
                 "No Results": ("Result", lambda values: int((values == "No Result").sum())),
+                "Super Over Wins": ("Result", lambda values: int((values == "Super Over Win").sum())),
+                "Super Over Losses": ("Result", lambda values: int((values == "Super Over Loss").sum())),
                 "Average Team Total": ("Team Total", "mean"),
             },
         )
@@ -1218,22 +1248,7 @@ if mode == "Team Analysis":
     team_innings = []
     for match in team_matches:
         match_id = match["match_id"]
-        result_text = str(match.get("result", "")).strip()
-        winner = match.get("winner") or next(
-            (
-                team for team in match["teams"]
-                if result_text.startswith(f"{team} won")
-            ),
-            None,
-        )
-        if winner == selected_team:
-            result_status = "Win"
-        elif winner in match["teams"]:
-            result_status = "Loss"
-        elif "tie" in result_text.lower():
-            result_status = "Tie"
-        else:
-            result_status = "No Result"
+        result_status = classify_team_match_result(match, selected_team)
         match_results.append({"Match ID": match_id, "Result": result_status})
 
         for innings_number, innings in enumerate(match["innings"][:2]):
@@ -1259,10 +1274,12 @@ if mode == "Team Analysis":
             context_results = results_df[
                 results_df["Match ID"].isin(context_match_ids)
             ]
-        wins = int((context_results["Result"] == "Win").sum())
-        losses = int((context_results["Result"] == "Loss").sum())
+        wins = int(context_results["Result"].isin(["Win", "Super Over Win"]).sum())
+        losses = int(context_results["Result"].isin(["Loss", "Super Over Loss"]).sum())
         ties = int((context_results["Result"] == "Tie").sum())
         no_results = int((context_results["Result"] == "No Result").sum())
+        super_over_wins = int((context_results["Result"] == "Super Over Win").sum())
+        super_over_losses = int((context_results["Result"] == "Super Over Loss").sum())
         decisions = wins + losses
         win_percentage = 100 * wins / decisions if decisions else pd.NA
         average_total = (
@@ -1276,6 +1293,8 @@ if mode == "Team Analysis":
             "Losses": losses,
             "Ties": ties,
             "No Results": no_results,
+            "Super Over Wins": super_over_wins,
+            "Super Over Losses": super_over_losses,
             "Win %": win_percentage,
             "Average Team Total": average_total,
         }
@@ -1370,22 +1389,9 @@ if mode == "Team Comparison":
         status_by_match = {}
         totals_by_context = {"Batting First": {}, "Chasing": {}}
         for match in team_matches:
-            result_text = str(match.get("result", "")).strip()
-            winner = match.get("winner") or next(
-                (
-                    match_team for match_team in match["teams"]
-                    if result_text.startswith(f"{match_team} won")
-                ),
-                None,
+            status_by_match[match["match_id"]] = classify_team_match_result(
+                match, team
             )
-            if winner == team:
-                status_by_match[match["match_id"]] = "Win"
-            elif winner in match["teams"]:
-                status_by_match[match["match_id"]] = "Loss"
-            elif "tie" in result_text.lower():
-                status_by_match[match["match_id"]] = "Tie"
-            else:
-                status_by_match[match["match_id"]] = "No Result"
 
             for innings_number, innings in enumerate(match["innings"][:2]):
                 if innings["team"] == team:
@@ -1406,10 +1412,12 @@ if mode == "Team Comparison":
                 match_ids = set(context_totals)
                 totals = list(context_totals.values())
             statuses = [status_by_match[match_id] for match_id in match_ids]
-            wins = statuses.count("Win")
-            losses = statuses.count("Loss")
+            wins = statuses.count("Win") + statuses.count("Super Over Win")
+            losses = statuses.count("Loss") + statuses.count("Super Over Loss")
             ties = statuses.count("Tie")
             no_results = statuses.count("No Result")
+            super_over_wins = statuses.count("Super Over Win")
+            super_over_losses = statuses.count("Super Over Loss")
             decisions = wins + losses
             win_percentage = 100 * wins / decisions if decisions else None
             average_total = sum(totals) / len(totals) if totals else None
@@ -1422,6 +1430,8 @@ if mode == "Team Comparison":
                     "Losses": losses,
                     "Ties": ties,
                     "No Results": no_results,
+                    "Super Over Wins": super_over_wins,
+                    "Super Over Losses": super_over_losses,
                     "Win %": "N/A" if win_percentage is None else f"{win_percentage:.2f}%",
                     "Average Team Total": "N/A" if average_total is None else f"{average_total:.2f}",
                 }
