@@ -1046,28 +1046,26 @@ elif comparison_mode:
 
 if mode == "Batting":
     statistical_views = [
-        "Overall", "Season-by-Season", "Venue-by-Venue",
-        "Opposition-by-Opposition", "Bowler-by-Bowler",
-        "Position-by-Position",
+        "Overall", "Season", "Venue", "Opposition", "Bowler",
+        "Batting Position",
     ]
 else:
     statistical_views = [
-        "Overall", "Season-by-Season", "Venue-by-Venue",
-        "Opposition-by-Opposition", "Batter-by-Batter",
+        "Overall", "Season", "Venue", "Opposition", "Batter",
     ]
 view = st.sidebar.radio("Statistical View", statistical_views)
 
 breakdown_column = None
-if view == "Venue-by-Venue":
+if view == "Venue":
     breakdown_column = "Venue"
-elif view == "Opposition-by-Opposition":
+elif view == "Opposition":
     breakdown_column = "Opponent"
-elif mode == "Batting" and view == "Bowler-by-Bowler":
+elif mode == "Batting" and view == "Bowler":
     breakdown_column = "Bowler"
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
-elif mode == "Batting" and view == "Position-by-Position":
+elif mode == "Batting" and view == "Batting Position":
     breakdown_column = "Batting Position"
-elif mode == "Bowling" and view == "Batter-by-Batter":
+elif mode == "Bowling" and view == "Batter":
     breakdown_column = "Batter"
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
 
@@ -1273,7 +1271,7 @@ elif mode == "Batting":
 group_columns = []
 if not individual_player:
     group_columns.append(player_column)
-if view == "Season-by-Season":
+if view == "Season":
     group_columns.append("Season")
 elif breakdown_column:
     group_columns.append(breakdown_column)
@@ -1397,15 +1395,15 @@ if table.empty:
 
 table = table.sort_values(sort_column, ascending=False)
 
-if view == "Season-by-Season":
+if view == "Season":
     table = table.sort_values(["Season", sort_column], ascending=[False, False])
 
 columns = []
-if view == "Season-by-Season":
+if view == "Season":
     columns.append("Season")
-elif view == "Venue-by-Venue":
+elif view == "Venue":
     columns.append("Venue")
-elif view == "Opposition-by-Opposition":
+elif view == "Opposition":
     table = table.rename(columns={"Opponent": "Opposition"})
     columns.append("Opposition")
 elif breakdown_column == "Batting Position":
@@ -1454,7 +1452,7 @@ display_formatters = {
     for column, formatter in formatters.items()
     if not (mode == "Bowling" and column == "Bowling Average")
 }
-if view in ("Bowler-by-Bowler", "Batter-by-Batter"):
+if view in ("Bowler", "Batter"):
     st.dataframe(
         display_table,
         use_container_width=True,
@@ -1846,7 +1844,7 @@ elif (
 ):
     qualified_players = set(table["Player"].dropna().astype(str))
     position_source = data[data["Batter"].astype(str).isin(qualified_players)]
-    if view == "Position-by-Position":
+    if view == "Batting Position":
         qualified_player_positions = set(
             zip(
                 table["Player"].astype(str),
