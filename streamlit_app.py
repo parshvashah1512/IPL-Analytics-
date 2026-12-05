@@ -1553,8 +1553,11 @@ if individual_player:
         y_label=selected_chart_metric,
     )
     st.subheader(f"{selected_chart_metric} — By Phase")
-    st.bar_chart(
-        phase_chart.set_index("Phase")[[selected_chart_metric]],
+    st.scatter_chart(
+        phase_chart,
+        x="Phase",
+        y=selected_chart_metric,
+        x_label="Phase",
         y_label=selected_chart_metric,
     )
 
@@ -1573,8 +1576,11 @@ if individual_player:
     )
     innings_chart = innings_chart.sort_values("Innings Context")
     st.subheader(f"{selected_chart_metric} — {innings_title}")
-    st.bar_chart(
-        innings_chart.set_index("Innings Context")[[selected_chart_metric]],
+    st.scatter_chart(
+        innings_chart,
+        x="Innings Context",
+        y=selected_chart_metric,
+        x_label="Innings Context",
         y_label=selected_chart_metric,
     )
 
@@ -1593,8 +1599,11 @@ if individual_player:
         )
         result_chart = result_chart.sort_values("Team Result")
         st.subheader(f"{selected_chart_metric} — Performance by Match Result")
-        st.bar_chart(
-            result_chart.set_index("Team Result")[[selected_chart_metric]],
+        st.scatter_chart(
+            result_chart,
+            x="Team Result",
+            y=selected_chart_metric,
+            x_label="Team Result",
             y_label=selected_chart_metric,
         )
 
@@ -1608,9 +1617,12 @@ if individual_player:
                 selected_chart_metric, ascending=False, na_position="last"
             )
             st.subheader(f"{selected_chart_metric} — {chart_title}")
-            st.bar_chart(
-                dimension_chart.set_index(dimension)[[selected_chart_metric]],
-                y_label=selected_chart_metric,
+            st.scatter_chart(
+                dimension_chart,
+                x=selected_chart_metric,
+                y=dimension,
+                x_label=selected_chart_metric,
+                y_label=chart_title.replace("Performance by ", ""),
             )
 
     if (
@@ -1622,7 +1634,7 @@ if individual_player:
         )
         if not position_chart.empty:
             st.subheader(f"{selected_chart_metric} — Performance by Batting Position")
-            st.bar_chart(
+            st.line_chart(
                 position_chart.set_index("Batting Position")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
             )
@@ -1667,8 +1679,11 @@ if individual_player:
         type_chart = type_chart.sort_values("Bowling Type")
         if not type_chart.empty:
             st.subheader("Bowling Type")
-            st.bar_chart(
-                type_chart.set_index("Bowling Type")[[selected_chart_metric]],
+            st.scatter_chart(
+                type_chart,
+                x="Bowling Type",
+                y=selected_chart_metric,
+                x_label="Bowling Type",
                 y_label=selected_chart_metric,
             )
     st.subheader("Recent Match Performance")
@@ -1775,7 +1790,7 @@ if individual_player:
         " (Match " + recent_form.loc[duplicate_labels, "Match"].astype(str) + ")"
     )
     recent_chart = recent_form.sort_values(["Date", "Match"])
-    st.bar_chart(
+    st.line_chart(
         recent_chart.set_index("Match Display")[[selected_recent_metric]],
         y_label=selected_recent_metric,
     )
