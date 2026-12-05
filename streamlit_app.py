@@ -1612,9 +1612,6 @@ if individual_player:
         type_chart = type_chart.sort_values("Bowling Type")
         if not type_chart.empty:
             st.subheader("Bowling Type")
-            st.caption(
-                f"{selected_chart_metric} against Pace, Spin, Mixed, and Unclassified bowlers."
-            )
             st.bar_chart(
                 type_chart.set_index("Bowling Type")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
