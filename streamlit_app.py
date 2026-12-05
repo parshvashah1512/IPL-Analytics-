@@ -1008,7 +1008,7 @@ if mode == "Batting":
     statistical_views = [
         "Overall", "Season-by-Season", "Venue-by-Venue",
         "Opposition-by-Opposition", "Bowler-by-Bowler",
-        "Position-by-Position", "Bowling Type-by-Type",
+        "Position-by-Position",
     ]
 else:
     statistical_views = [
@@ -1027,18 +1027,11 @@ elif mode == "Batting" and view == "Bowler-by-Bowler":
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
 elif mode == "Batting" and view == "Position-by-Position":
     breakdown_column = "Batting Position"
-elif mode == "Batting" and view == "Bowling Type-by-Type":
-    breakdown_column = "Bowling Type"
-    data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
 elif mode == "Bowling" and view == "Batter-by-Batter":
     breakdown_column = "Batter"
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
 
 data = apply_player_classification_filter(data, mode, player_classification)
-if mode == "Batting" and view == "Bowling Type-by-Type":
-    data["Bowling Type"] = data["Bowler"].map(
-        lambda player: PLAYER_CLASSIFICATIONS.get(str(player), (None, None))[1]
-    ).fillna("Unclassified")
 data["Season"] = data["Season"].astype(str)
 data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
 data["Innings Key"] = (
@@ -1356,8 +1349,6 @@ elif breakdown_column == "Bowler":
     columns.append("Bowler")
 elif breakdown_column == "Batter":
     columns.append("Batter")
-elif breakdown_column == "Bowling Type":
-    columns.append("Bowling Type")
 if not individual_player:
     columns.append("Player")
 columns += metrics
@@ -1557,9 +1548,35 @@ if individual_player:
                 position_chart.set_index("Batting Position")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
             )
-    if mode == "Batting" and view == "Bowling Type-by-Type":
-        qualified_types = set(table["Bowling Type"].astype(str))
-        type_source = data[data["Bowling Type"].astype(str).isin(qualified_types)]
+    if mode == "Batting":
+        type_source = pd.read_csv(
+            Path(__file__).with_name("ipl_player_matchups_by_over.csv")
+        )
+        type_source = apply_player_classification_filter(
+            type_source, "Batting", player_classification
+        )
+        type_source = type_source[type_source["Batter"] == selected_player]
+        eligible_rows = set(
+            zip(
+                data["Innings Key"].astype(str),
+                data["Over"].astype(str),
+                data["Batter"].astype(str),
+            )
+        )
+        type_source_keys = pd.Series(
+            list(
+                zip(
+                    type_source["Innings Key"].astype(str),
+                    type_source["Over"].astype(str),
+                    type_source["Batter"].astype(str),
+                )
+            ),
+            index=type_source.index,
+        )
+        type_source = type_source[type_source_keys.isin(eligible_rows)].copy()
+        type_source["Bowling Type"] = type_source["Bowler"].map(
+            lambda player: PLAYER_CLASSIFICATIONS.get(str(player), (None, None))[1]
+        ).fillna("Unclassified")
         type_chart = aggregate_chart(type_source, "Bowling Type")
         type_order = ["Pace", "Spin", "Mixed", "Unclassified"]
         type_chart["Bowling Type"] = pd.Categorical(
@@ -1567,7 +1584,10 @@ if individual_player:
         )
         type_chart = type_chart.sort_values("Bowling Type")
         if not type_chart.empty:
-            st.subheader(f"{selected_chart_metric} — Performance vs Bowling Type")
+            st.subheader("Bowling Type")
+            st.caption(
+                f"{selected_chart_metric} against Pace, Spin, Mixed, and Unclassified bowlers."
+            )
             st.bar_chart(
                 type_chart.set_index("Bowling Type")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
@@ -1624,47 +1644,4 @@ elif (
         / position_chart["Balls Faced"].replace(0, pd.NA)
     )
     position_chart = position_chart.sort_values("Batting Position")
-    if view == "Bowling Type-by-Type" and "Bowling Type" in table.columns:
-        type_chart = table.groupby("Bowling Type", as_index=False).agg(
-            **{
-                "Runs Scored": ("Runs Scored", "sum"),
-                "Balls Faced": ("Balls Faced", "sum"),
-                "Dismissals": ("Dismissals", "sum"),
-                "4s": ("4s", "sum"),
-                "6s": ("6s", "sum"),
-                "Dot Balls": ("Dot Balls", "sum"),
-            }
-        )
-        type_chart["Batting Average"] = (
-            type_chart["Runs Scored"]
-            / type_chart["Dismissals"].replace(0, pd.NA)
-        )
-        type_chart["Strike Rate"] = (
-            100 * type_chart["Runs Scored"]
-            / type_chart["Balls Faced"].replace(0, pd.NA)
-        )
-        type_chart["Boundary-Ball %"] = (
-            100 * (type_chart["4s"] + type_chart["6s"])
-            / type_chart["Balls Faced"].replace(0, pd.NA)
-        )
-        type_chart["Dot-Ball %"] = (
-            100 * type_chart["Dot Balls"]
-            / type_chart["Balls Faced"].replace(0, pd.NA)
-        )
-        type_order = ["Pace", "Spin", "Mixed", "Unclassified"]
-        type_chart["Bowling Type"] = pd.Categorical(
-            type_chart["Bowling Type"], categories=type_order, ordered=True
-        )
-        type_chart = type_chart.sort_values("Bowling Type")
-        if not type_chart.empty:
-            st.subheader(
-                f"Aggregate {selected_chart_metric} by Bowling Type"
-            )
-            st.caption(
-                "Rates are recalculated from combined counts across batters who meet the selected thresholds."
-            )
-            st.bar_chart(
-                type_chart.set_index("Bowling Type")[[selected_chart_metric]],
-                y_label=selected_chart_metric,
-            )
 
