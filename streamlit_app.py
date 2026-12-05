@@ -1246,7 +1246,7 @@ if mode == "Team Comparison":
     )
     comparison_seasons = ["All Seasons", *available_seasons]
     selected_comparison_season = st.sidebar.selectbox(
-        "Season", comparison_seasons
+        "Season", comparison_seasons, index=0, key="team_comparison_season"
     )
     season_matches = (
         scorecard_matches
@@ -1383,7 +1383,7 @@ if mode == "Season Points Table":
         reverse=True,
     )
     selected_points_season = st.sidebar.selectbox(
-        "Season", available_seasons
+        "Season", available_seasons, key="points_table_season"
     )
     season_matches = [
         match for match in league_matches
@@ -1522,7 +1522,10 @@ if mode == "Season Points Table":
     points_table = pd.DataFrame(points_rows)
     points_table["NRR"] = points_table["NRR"].map(lambda value: f"{value:.3f}")
     points_table = points_table[
-        ["Position", "Team", "Played", "Won", "Lost", "Tied", "No Result", "Points", "NRR", "For", "Against"]
+        [
+            "Position", "Team", "Played", "Won", "Lost", "Tied",
+            "No Result", "Super Overs", "Points", "NRR", "For", "Against",
+        ]
     ]
     st.subheader(f"{selected_points_season} Points Table")
     st.dataframe(points_table, use_container_width=True, hide_index=True)
