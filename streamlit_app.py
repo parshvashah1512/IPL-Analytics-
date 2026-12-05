@@ -989,6 +989,23 @@ player_classification = st.sidebar.selectbox(
 )
 data = apply_player_classification_filter(data, mode, player_classification)
 
+selected_bowling_types = []
+if mode == "Batting":
+    selected_bowling_types = st.sidebar.multiselect(
+        "Bowling Type", ["Pace", "Spin", "Mixed", "Unclassified"]
+    )
+    if selected_bowling_types:
+        data = pd.read_csv(
+            Path(__file__).with_name("ipl_player_matchups_by_over.csv")
+        )
+        data = apply_player_classification_filter(
+            data, "Batting", player_classification
+        )
+        data["Bowling Type"] = data["Bowler"].map(
+            lambda player: PLAYER_CLASSIFICATIONS.get(str(player), (None, None))[1]
+        ).fillna("Unclassified")
+        data = data[data["Bowling Type"].isin(selected_bowling_types)]
+
 player_scope = st.sidebar.radio(
     "Player Scope", ["All Players", "Individual Player"], index=0
 )
@@ -1032,6 +1049,12 @@ elif mode == "Bowling" and view == "Batter-by-Batter":
     data = pd.read_csv(Path(__file__).with_name("ipl_player_matchups_by_over.csv"))
 
 data = apply_player_classification_filter(data, mode, player_classification)
+if mode == "Batting" and "Bowler" in data.columns:
+    data["Bowling Type"] = data["Bowler"].map(
+        lambda player: PLAYER_CLASSIFICATIONS.get(str(player), (None, None))[1]
+    ).fillna("Unclassified")
+    if selected_bowling_types:
+        data = data[data["Bowling Type"].isin(selected_bowling_types)]
 data["Season"] = data["Season"].astype(str)
 data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
 data["Innings Key"] = (
@@ -1577,6 +1600,10 @@ if individual_player:
         type_source["Bowling Type"] = type_source["Bowler"].map(
             lambda player: PLAYER_CLASSIFICATIONS.get(str(player), (None, None))[1]
         ).fillna("Unclassified")
+        if selected_bowling_types:
+            type_source = type_source[
+                type_source["Bowling Type"].isin(selected_bowling_types)
+            ]
         type_chart = aggregate_chart(type_source, "Bowling Type")
         type_order = ["Pace", "Spin", "Mixed", "Unclassified"]
         type_chart["Bowling Type"] = pd.Categorical(
