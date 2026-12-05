@@ -1439,8 +1439,13 @@ display_table = table
 if mode == "Bowling" and "Bowling Average" in table.columns:
     display_table = table.copy()
     display_table["Bowling Average"] = display_table["Bowling Average"].map(
-        lambda value: "N/A" if pd.isna(value) else value
+        lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
     )
+display_formatters = {
+    column: formatter
+    for column, formatter in formatters.items()
+    if not (mode == "Bowling" and column == "Bowling Average")
+}
 if view in ("Bowler-by-Bowler", "Batter-by-Batter"):
     st.dataframe(
         display_table,
@@ -1449,7 +1454,7 @@ if view in ("Bowler-by-Bowler", "Batter-by-Batter"):
     )
 else:
     st.dataframe(
-        table.style.format(formatters, na_rep="—"),
+        display_table.style.format(display_formatters, na_rep="—"),
         use_container_width=True,
         hide_index=True,
     )
@@ -1769,6 +1774,11 @@ if individual_player:
 
     recent_table = recent_form.rename(columns={"Date": "Match Date"})
     recent_table = recent_table[recent_display_columns].copy()
+    recent_table["Match Date"] = recent_table["Match Date"].dt.strftime("%Y-%m-%d")
+    if "Bowling Average" in recent_table.columns:
+        recent_table["Bowling Average"] = recent_table["Bowling Average"].map(
+            lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
+        )
     recent_formatters = {
         column: "{:.2f}"
         for column in [
@@ -1776,6 +1786,7 @@ if individual_player:
             "Bowling Average", "Economy Rate", "Bowling Strike Rate",
         ]
         if column in recent_table.columns
+        and not (column == "Bowling Average" and mode == "Bowling")
     }
     st.dataframe(
         recent_table.style.format(recent_formatters, na_rep="—"),
