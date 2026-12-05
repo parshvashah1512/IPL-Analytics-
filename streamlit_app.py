@@ -1244,13 +1244,18 @@ if mode == "Team Comparison":
         if re.search(r"\d{4}", season) else 0,
         reverse=True,
     )
+    comparison_seasons = ["All Seasons", *available_seasons]
     selected_comparison_season = st.sidebar.selectbox(
-        "Season", available_seasons
+        "Season", comparison_seasons
     )
-    season_matches = [
-        match for match in scorecard_matches
-        if match["season"] == selected_comparison_season
-    ]
+    season_matches = (
+        scorecard_matches
+        if selected_comparison_season == "All Seasons"
+        else [
+            match for match in scorecard_matches
+            if match["season"] == selected_comparison_season
+        ]
+    )
     available_teams = sorted(
         {team for match in season_matches for team in match["teams"]}
     )
@@ -1260,6 +1265,10 @@ if mode == "Team Comparison":
         default=[],
         placeholder="Select two teams",
     )
+    if selected_comparison_season == "All Seasons":
+        st.caption(
+            "Historical team names are shown as recorded in each season."
+        )
     if len(selected_teams) != 2:
         st.info("Select exactly two teams to compare their season records.")
         st.stop()
@@ -1389,7 +1398,7 @@ if mode == "Season Points Table":
                 team,
                 {
                     "Played": 0, "Won": 0, "Lost": 0, "Tied": 0,
-                    "No Result": 0, "Points": 0,
+                    "No Result": 0, "Super Overs": 0, "Points": 0,
                     "For Runs": 0, "For Balls": 0,
                     "Against Runs": 0, "Against Balls": 0,
                 },
@@ -1397,23 +1406,37 @@ if mode == "Season Points Table":
             points_by_team[team]["Played"] += 1
 
         winner = match.get("winner")
-        tied = str(match.get("outcome_result", "")).lower() == "tie" and not winner
+        outcome_result = str(match.get("outcome_result", "")).strip().lower()
+        result_text = str(match.get("result", "")).strip().lower()
+        is_tied_score = outcome_result == "tie" or result_text == "tie"
+        is_no_result = (
+            outcome_result in {"no result", "abandoned"}
+            or "no result" in result_text
+            or "abandoned" in result_text
+        )
         if winner in teams:
             points_by_team[winner]["Won"] += 1
             points_by_team[winner]["Points"] += 2
             loser = next(team for team in teams if team != winner)
             points_by_team[loser]["Lost"] += 1
-        elif tied:
+            if is_tied_score:
+                for team in teams:
+                    points_by_team[team]["Super Overs"] += 1
+        elif is_tied_score:
             for team in teams:
                 points_by_team[team]["Tied"] += 1
                 points_by_team[team]["Points"] += 1
-        else:
+        elif is_no_result:
             for team in teams:
                 points_by_team[team]["No Result"] += 1
                 points_by_team[team]["Points"] += 1
+        else:
+            st.warning(
+                f"Match {match['match_id']} has no recorded winner, tie, or no-result outcome; it was excluded from points."
+            )
 
         innings = match.get("innings", [])[:2]
-        if not (winner or tied) or len(innings) < 2:
+        if not (winner in teams or is_tied_score) or len(innings) < 2:
             continue
 
         first, second = innings
@@ -1471,6 +1494,7 @@ if mode == "Season Points Table":
                 "Lost": stats["Lost"],
                 "Tied": stats["Tied"],
                 "No Result": stats["No Result"],
+                "Super Overs": stats["Super Overs"],
                 "Points": stats["Points"],
                 "NRR": nrr,
                 "For": f"{stats['For Runs']}/{points_overs(stats['For Balls'])}",
