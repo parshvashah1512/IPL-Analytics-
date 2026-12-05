@@ -903,7 +903,10 @@ st.title("IPL Analytics")
 st.sidebar.header("Filters")
 mode = st.sidebar.radio(
     "Performance Analysis",
-    ["Batting", "Bowling", "Batter-Bowler Matchup", "Match Scorecard"],
+    [
+        "Batting", "Bowling", "Batter-Bowler Matchup",
+        "Match Scorecard", "Team Analysis",
+    ],
 )
 if mode == "Match Scorecard":
     scorecard_path = Path(__file__).with_name("ipl_match_scorecards.json")
@@ -1002,6 +1005,137 @@ if mode == "Match Scorecard":
                 lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
             )
             st.dataframe(bowling_table, use_container_width=True, hide_index=True)
+    st.stop()
+
+if mode == "Team Analysis":
+    scorecard_path = Path(__file__).with_name("ipl_match_scorecards.json")
+    if not scorecard_path.exists():
+        st.error("Add ipl_match_scorecards.json beside streamlit_app.py to view team analysis.")
+        st.stop()
+
+    with scorecard_path.open(encoding="utf-8") as scorecard_file:
+        scorecard_matches = json.load(scorecard_file)
+    if not scorecard_matches:
+        st.info("No match data is available for team analysis.")
+        st.stop()
+
+    available_seasons = sorted(
+        {match["season"] for match in scorecard_matches},
+        key=lambda season: int(re.search(r"\d{4}", season).group())
+        if re.search(r"\d{4}", season) else 0,
+        reverse=True,
+    )
+    selected_team_season = st.sidebar.selectbox(
+        "Season", available_seasons
+    )
+    season_matches = [
+        match for match in scorecard_matches
+        if match["season"] == selected_team_season
+    ]
+    available_teams = sorted(
+        {team for match in season_matches for team in match["teams"]}
+    )
+    selected_team = st.sidebar.selectbox("Team", available_teams)
+    team_matches = [
+        match for match in season_matches
+        if selected_team in match["teams"]
+    ]
+
+    match_results = []
+    team_innings = []
+    for match in team_matches:
+        match_id = match["match_id"]
+        result_text = str(match.get("result", "")).strip()
+        winner = next(
+            (
+                team for team in match["teams"]
+                if result_text.startswith(f"{team} won")
+            ),
+            None,
+        )
+        if winner == selected_team:
+            result_status = "Win"
+        elif winner in match["teams"]:
+            result_status = "Loss"
+        elif "tie" in result_text.lower():
+            result_status = "Tie"
+        else:
+            result_status = "No Result"
+        match_results.append({"Match ID": match_id, "Result": result_status})
+
+        for innings_number, innings in enumerate(match["innings"][:2]):
+            if innings["team"] == selected_team:
+                team_innings.append(
+                    {
+                        "Match ID": match_id,
+                        "Context": "Batting First" if innings_number == 0 else "Chasing",
+                        "Total": innings["total"],
+                    }
+                )
+
+    results_df = pd.DataFrame(match_results)
+    innings_df = pd.DataFrame(team_innings)
+
+    def team_summary(context):
+        if context == "Overall":
+            context_results = results_df
+            context_innings = innings_df
+        else:
+            context_innings = innings_df[innings_df["Context"] == context]
+            context_match_ids = set(context_innings["Match ID"])
+            context_results = results_df[
+                results_df["Match ID"].isin(context_match_ids)
+            ]
+        wins = int((context_results["Result"] == "Win").sum())
+        losses = int((context_results["Result"] == "Loss").sum())
+        ties = int((context_results["Result"] == "Tie").sum())
+        no_results = int((context_results["Result"] == "No Result").sum())
+        decisions = wins + losses
+        win_percentage = 100 * wins / decisions if decisions else pd.NA
+        average_total = (
+            context_innings["Total"].mean()
+            if not context_innings.empty else pd.NA
+        )
+        return {
+            "Context": context,
+            "Matches": int(context_results["Match ID"].nunique()),
+            "Wins": wins,
+            "Losses": losses,
+            "Ties": ties,
+            "No Results": no_results,
+            "Win %": win_percentage,
+            "Average Team Total": average_total,
+        }
+
+    summary = pd.DataFrame(
+        [team_summary(context) for context in ["Overall", "Batting First", "Chasing"]]
+    )
+    overall = summary.iloc[0]
+    st.subheader(f"{selected_team} — Team Analysis")
+    metric_cols = st.columns(4)
+    metric_cols[0].metric("Matches", int(overall["Matches"]))
+    metric_cols[1].metric("Wins", int(overall["Wins"]))
+    metric_cols[2].metric("Losses", int(overall["Losses"]))
+    metric_cols[3].metric(
+        "Win %",
+        "N/A" if pd.isna(overall["Win %"]) else f"{overall['Win %']:.2f}%",
+    )
+
+    st.subheader("Batting First vs Chasing")
+    summary_display = summary.round(2)
+    for column in ["Win %", "Average Team Total"]:
+        summary_display[column] = summary_display[column].map(
+            lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
+        )
+    st.dataframe(
+        summary_display,
+        use_container_width=True,
+        hide_index=True,
+    )
+    comparison_chart = summary[
+        summary["Context"].isin(["Batting First", "Chasing"])
+    ].set_index("Context")[["Average Team Total"]]
+    st.bar_chart(comparison_chart, y_label="Average Team Total")
     st.stop()
 
 if mode == "Batter-Bowler Matchup":
