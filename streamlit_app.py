@@ -1056,8 +1056,16 @@ if mode == "Team Analysis":
         st.info("No match data is available for team analysis.")
         st.stop()
 
+    team_analysis_matches = [
+        match for match in scorecard_matches
+        if match.get("is_league_match", False)
+    ]
+    if not team_analysis_matches:
+        st.info("No league-stage match data is available for team analysis.")
+        st.stop()
+
     available_seasons = sorted(
-        {match["season"] for match in scorecard_matches},
+        {match["season"] for match in team_analysis_matches},
         key=lambda season: int(re.search(r"\d{4}", season).group())
         if re.search(r"\d{4}", season) else 0,
         reverse=True,
@@ -1067,10 +1075,10 @@ if mode == "Team Analysis":
         "Season", team_analysis_seasons, index=0, key="team_analysis_season"
     )
     season_matches = (
-        scorecard_matches
+        team_analysis_matches
         if selected_team_season == "All Seasons"
         else [
-            match for match in scorecard_matches
+            match for match in team_analysis_matches
             if match["season"] == selected_team_season
         ]
     )
@@ -1342,8 +1350,16 @@ if mode == "Team Comparison":
         st.info("No match data is available for team comparison.")
         st.stop()
 
+    team_comparison_matches = [
+        match for match in scorecard_matches
+        if match.get("is_league_match", False)
+    ]
+    if not team_comparison_matches:
+        st.info("No league-stage match data is available for team comparison.")
+        st.stop()
+
     available_seasons = sorted(
-        {match["season"] for match in scorecard_matches},
+        {match["season"] for match in team_comparison_matches},
         key=lambda season: int(re.search(r"\d{4}", season).group())
         if re.search(r"\d{4}", season) else 0,
         reverse=True,
@@ -1353,10 +1369,10 @@ if mode == "Team Comparison":
         "Season", comparison_seasons, index=0, key="team_comparison_season"
     )
     season_matches = (
-        scorecard_matches
+        team_comparison_matches
         if selected_comparison_season == "All Seasons"
         else [
-            match for match in scorecard_matches
+            match for match in team_comparison_matches
             if match["season"] == selected_comparison_season
         ]
     )
@@ -1374,7 +1390,7 @@ if mode == "Team Comparison":
             "Historical team names are shown as recorded in each season."
         )
     if len(selected_teams) != 2:
-        st.info("Select exactly two teams to compare their season records.")
+        st.info("Select exactly two teams to compare their league-stage records.")
         st.stop()
 
     comparison_rows = []
