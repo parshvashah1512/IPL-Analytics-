@@ -1106,29 +1106,31 @@ if mode == "Team Analysis":
         key="team_analysis_view",
     )
 
-    if selected_team_season == "All Seasons":
-        st.caption(
-            "Historical team names are shown as recorded in each season."
-        )
-
     if team_analysis_view == "Recent Form":
+        recent_scope_matches = (
+            scorecard_matches
+            if selected_team_season == "All Seasons"
+            else [
+                match for match in scorecard_matches
+                if match["season"] == selected_team_season
+            ]
+        )
+        recent_team_matches = [
+            match for match in recent_scope_matches
+            if selected_team in match["teams"]
+        ]
         recent_matches = sorted(
-            team_matches,
+            recent_team_matches,
             key=lambda match: (
                 match.get("date", ""), str(match.get("match_id", ""))
             ),
         )[-5:]
         st.subheader(f"{selected_team} — Recent Form")
-        st.caption(
-            "Last five league matches, ordered oldest to newest. "
-            "W = Win · L = Loss · T = Tie · NR = No Result"
-        )
         if not recent_matches:
-            st.info("No league matches are available for this team in the selected scope.")
+            st.info("No matches are available for this team in the selected scope.")
             st.stop()
 
         form_columns = st.columns(len(recent_matches))
-        result_codes = {"Win": "W", "Loss": "L", "Tie": "T", "No Result": "NR"}
         for column, match in zip(form_columns, recent_matches):
             result_status = classify_team_match_result(match, selected_team)
             opponent = next(
@@ -1151,7 +1153,7 @@ if mode == "Team Analysis":
             with column:
                 st.metric(
                     label=f"{match['date']} · vs {opponent}",
-                    value=result_codes[result_status],
+                    value=result_status,
                     delta=detail,
                     delta_color="off",
                 )
