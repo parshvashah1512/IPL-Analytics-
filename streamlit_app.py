@@ -905,7 +905,7 @@ mode = st.sidebar.radio(
     "Performance Analysis",
     [
         "Batting", "Bowling", "Batter-Bowler Matchup",
-        "Match Scorecard", "Team Analysis", "Team Comparison",
+        "Match Scorecard", "Team Analysis",
     ],
 )
 
@@ -1335,139 +1335,6 @@ if mode == "Team Analysis":
     comparison_chart = summary[
         summary["Context"].isin(["Batting First", "Chasing"])
     ].set_index("Context")[["Average Team Total"]]
-    st.bar_chart(comparison_chart, y_label="Average Team Total")
-    st.stop()
-
-if mode == "Team Comparison":
-    scorecard_path = Path(__file__).with_name("ipl_match_scorecards.json")
-    if not scorecard_path.exists():
-        st.error("Add ipl_match_scorecards.json beside streamlit_app.py to compare teams.")
-        st.stop()
-
-    with scorecard_path.open(encoding="utf-8") as scorecard_file:
-        scorecard_matches = json.load(scorecard_file)
-    if not scorecard_matches:
-        st.info("No match data is available for team comparison.")
-        st.stop()
-
-    team_comparison_matches = [
-        match for match in scorecard_matches
-        if match.get("is_league_match", False)
-    ]
-    if not team_comparison_matches:
-        st.info("No league-stage match data is available for team comparison.")
-        st.stop()
-
-    available_seasons = sorted(
-        {match["season"] for match in team_comparison_matches},
-        key=lambda season: int(re.search(r"\d{4}", season).group())
-        if re.search(r"\d{4}", season) else 0,
-        reverse=True,
-    )
-    comparison_seasons = ["All Seasons", *available_seasons]
-    selected_comparison_season = st.sidebar.selectbox(
-        "Season", comparison_seasons, index=0, key="team_comparison_season"
-    )
-    season_matches = (
-        team_comparison_matches
-        if selected_comparison_season == "All Seasons"
-        else [
-            match for match in team_comparison_matches
-            if match["season"] == selected_comparison_season
-        ]
-    )
-    available_teams = sorted(
-        {team for match in season_matches for team in match["teams"]}
-    )
-    selected_teams = st.sidebar.multiselect(
-        "Teams to Compare",
-        available_teams,
-        default=[],
-        placeholder="Select two teams",
-    )
-    if selected_comparison_season == "All Seasons":
-        st.caption(
-            "Historical team names are shown as recorded in each season."
-        )
-    if len(selected_teams) != 2:
-        st.info("Select exactly two teams to compare their league-stage records.")
-        st.stop()
-
-    comparison_rows = []
-    average_totals_by_context = {
-        "Batting First": {},
-        "Chasing": {},
-    }
-    for team in selected_teams:
-        team_matches = [
-            match for match in season_matches if team in match["teams"]
-        ]
-        status_by_match = {}
-        totals_by_context = {"Batting First": {}, "Chasing": {}}
-        for match in team_matches:
-            status_by_match[match["match_id"]] = classify_team_match_result(
-                match, team
-            )
-
-            for innings_number, innings in enumerate(match["innings"][:2]):
-                if innings["team"] == team:
-                    context = "Batting First" if innings_number == 0 else "Chasing"
-                    totals_by_context[context][match["match_id"]] = innings["total"]
-
-        all_totals = [
-            total
-            for context_totals in totals_by_context.values()
-            for total in context_totals.values()
-        ]
-        for context in ["Overall", "Batting First", "Chasing"]:
-            if context == "Overall":
-                match_ids = set(status_by_match)
-                totals = all_totals
-            else:
-                context_totals = totals_by_context[context]
-                match_ids = set(context_totals)
-                totals = list(context_totals.values())
-            statuses = [status_by_match[match_id] for match_id in match_ids]
-            wins = statuses.count("Win") + statuses.count("Super Over Win")
-            losses = statuses.count("Loss") + statuses.count("Super Over Loss")
-            ties = statuses.count("Tie")
-            no_results = statuses.count("No Result")
-            super_over_wins = statuses.count("Super Over Win")
-            super_over_losses = statuses.count("Super Over Loss")
-            decisions = wins + losses
-            win_percentage = 100 * wins / decisions if decisions else None
-            average_total = sum(totals) / len(totals) if totals else None
-            comparison_rows.append(
-                {
-                    "Team": team,
-                    "Context": context,
-                    "Matches": len(match_ids),
-                    "Wins": wins,
-                    "Losses": losses,
-                    "Ties": ties,
-                    "No Results": no_results,
-                    "Super Over Wins": super_over_wins,
-                    "Super Over Losses": super_over_losses,
-                    "Win %": "N/A" if win_percentage is None else f"{win_percentage:.2f}%",
-                    "Average Team Total": "N/A" if average_total is None else f"{average_total:.2f}",
-                }
-            )
-            if context != "Overall":
-                average_totals_by_context[context][team] = average_total
-
-    st.subheader(
-        f"Team Comparison — {selected_comparison_season}"
-    )
-    st.dataframe(
-        pd.DataFrame(comparison_rows),
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    comparison_chart = pd.DataFrame.from_dict(
-        average_totals_by_context, orient="index"
-    ).reindex(["Batting First", "Chasing"])
-    st.subheader("Average Team Total — Batting First vs Chasing")
     st.bar_chart(comparison_chart, y_label="Average Team Total")
     st.stop()
 
