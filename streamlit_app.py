@@ -1435,9 +1435,15 @@ formatters = {
     for column in rate_columns
     if column in table.columns
 }
+display_table = table
+if mode == "Bowling" and "Bowling Average" in table.columns:
+    display_table = table.copy()
+    display_table["Bowling Average"] = display_table["Bowling Average"].map(
+        lambda value: "N/A" if pd.isna(value) else value
+    )
 if view in ("Bowler-by-Bowler", "Batter-by-Batter"):
     st.dataframe(
-        table,
+        display_table,
         use_container_width=True,
         hide_index=True,
     )
