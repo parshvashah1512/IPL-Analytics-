@@ -1093,9 +1093,12 @@ if mode == "Team Analysis":
         if selected_team in match["teams"]
     ]
     team_analysis_views = (
-        ["All-Seasons Summary", "Season-by-Season", "Opposition-by-Opposition"]
+        [
+            "All-Seasons Summary", "Recent Form", "Season-by-Season",
+            "Opposition-by-Opposition",
+        ]
         if selected_team_season == "All Seasons"
-        else ["Season Summary", "Opposition-by-Opposition"]
+        else ["Season Summary", "Recent Form", "Opposition-by-Opposition"]
     )
     team_analysis_view = st.sidebar.selectbox(
         "Team Analysis View",
@@ -1107,6 +1110,52 @@ if mode == "Team Analysis":
         st.caption(
             "Historical team names are shown as recorded in each season."
         )
+
+    if team_analysis_view == "Recent Form":
+        recent_matches = sorted(
+            team_matches,
+            key=lambda match: (
+                match.get("date", ""), str(match.get("match_id", ""))
+            ),
+        )[-5:]
+        st.subheader(f"{selected_team} — Recent Form")
+        st.caption(
+            "Last five league matches, ordered oldest to newest. "
+            "W = Win · L = Loss · T = Tie · NR = No Result"
+        )
+        if not recent_matches:
+            st.info("No league matches are available for this team in the selected scope.")
+            st.stop()
+
+        form_columns = st.columns(len(recent_matches))
+        result_codes = {"Win": "W", "Loss": "L", "Tie": "T", "No Result": "NR"}
+        for column, match in zip(form_columns, recent_matches):
+            result_status = classify_team_match_result(match, selected_team)
+            opponent = next(
+                team for team in match["teams"] if team != selected_team
+            )
+            team_innings = next(
+                (
+                    innings for innings in match.get("innings", [])[:2]
+                    if innings["team"] == selected_team
+                ),
+                None,
+            )
+            if team_innings:
+                detail = (
+                    f"{team_innings['total']}/{team_innings['wickets']} "
+                    f"({team_innings['overs']} overs)"
+                )
+            else:
+                detail = match.get("result_detail", "No innings recorded")
+            with column:
+                st.metric(
+                    label=f"{match['date']} · vs {opponent}",
+                    value=result_codes[result_status],
+                    delta=detail,
+                    delta_color="off",
+                )
+        st.stop()
 
     if team_analysis_view == "Season-by-Season":
         seasonal_records = {}
