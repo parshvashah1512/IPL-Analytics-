@@ -1652,6 +1652,130 @@ if individual_player:
                 type_chart.set_index("Bowling Type")[[selected_chart_metric]],
                 y_label=selected_chart_metric,
             )
+    st.subheader("Recent Match Performance")
+    recent_controls = st.columns(2)
+    recent_match_window = recent_controls[0].selectbox(
+        "Recent Match Window",
+        [5, 10],
+        index=1,
+        format_func=lambda count: f"Last {count} Matches",
+    )
+
+    recent_group_columns = ["Match", "Date"]
+    if mode == "Batting":
+        recent_form = data.groupby(
+            recent_group_columns, as_index=False
+        ).agg(
+            Opposition=("Opponent", "first"),
+            Innings=("Innings Key", "nunique"),
+            **{
+                "Runs Scored": ("Runs Scored", "sum"),
+                "Balls Faced": ("Balls Faced", "sum"),
+                "Dismissals": ("Dismissals", "sum"),
+                "4s": ("4s", "sum"),
+                "6s": ("6s", "sum"),
+                "Dot Balls": ("Dot Balls", "sum"),
+            },
+        )
+        recent_form["Strike Rate"] = (
+            100 * recent_form["Runs Scored"]
+            / recent_form["Balls Faced"].replace(0, pd.NA)
+        )
+        recent_form["Boundary-Ball %"] = (
+            100 * (recent_form["4s"] + recent_form["6s"])
+            / recent_form["Balls Faced"].replace(0, pd.NA)
+        )
+        recent_form["Dot-Ball %"] = (
+            100 * recent_form["Dot Balls"]
+            / recent_form["Balls Faced"].replace(0, pd.NA)
+        )
+        recent_metric_options = [
+            "Runs Scored", "Strike Rate", "Balls Faced",
+            "Boundary-Ball %", "Dot-Ball %",
+        ]
+        recent_display_columns = [
+            "Match Date", "Opposition", "Innings", "Runs Scored",
+            "Balls Faced", "Dismissals", "Strike Rate", "4s", "6s",
+            "Boundary-Ball %", "Dot-Ball %",
+        ]
+    else:
+        recent_form = data.groupby(
+            recent_group_columns, as_index=False
+        ).agg(
+            Opposition=("Opponent", "first"),
+            **{
+                "Bowling Innings": ("Innings Key", "nunique"),
+                "Runs Conceded": ("Runs Conceded", "sum"),
+                "Balls Bowled": ("Balls Bowled", "sum"),
+                "Wickets": ("Wickets", "sum"),
+                "Dot Balls": ("Dot Balls", "sum"),
+            },
+        )
+        recent_form["Overs Bowled"] = recent_form["Balls Bowled"].apply(
+            lambda balls: f"{int(balls) // 6}.{int(balls) % 6}"
+        )
+        recent_form["Bowling Average"] = (
+            recent_form["Runs Conceded"]
+            / recent_form["Wickets"].replace(0, pd.NA)
+        )
+        recent_form["Economy Rate"] = (
+            6 * recent_form["Runs Conceded"]
+            / recent_form["Balls Bowled"].replace(0, pd.NA)
+        )
+        recent_form["Bowling Strike Rate"] = (
+            recent_form["Balls Bowled"]
+            / recent_form["Wickets"].replace(0, pd.NA)
+        )
+        recent_form["Dot-Ball %"] = (
+            100 * recent_form["Dot Balls"]
+            / recent_form["Balls Bowled"].replace(0, pd.NA)
+        )
+        recent_metric_options = [
+            "Wickets", "Economy Rate", "Bowling Average",
+            "Bowling Strike Rate", "Dot-Ball %", "Runs Conceded",
+        ]
+        recent_display_columns = [
+            "Match Date", "Opposition", "Bowling Innings", "Overs Bowled",
+            "Runs Conceded", "Wickets", "Bowling Average", "Economy Rate",
+            "Bowling Strike Rate", "Dot-Ball %",
+        ]
+
+    selected_recent_metric = recent_controls[1].selectbox(
+        "Recent Match Metric", recent_metric_options
+    )
+    recent_form = recent_form.sort_values(
+        ["Date", "Match"], ascending=[False, False]
+    ).head(recent_match_window)
+    recent_form["Match Display"] = (
+        recent_form["Date"].dt.strftime("%b %d, %Y")
+        + " vs "
+        + recent_form["Opposition"].astype(str)
+    )
+    duplicate_labels = recent_form["Match Display"].duplicated(keep=False)
+    recent_form.loc[duplicate_labels, "Match Display"] += (
+        " (Match " + recent_form.loc[duplicate_labels, "Match"].astype(str) + ")"
+    )
+    recent_chart = recent_form.sort_values(["Date", "Match"])
+    st.bar_chart(
+        recent_chart.set_index("Match Display")[[selected_recent_metric]],
+        y_label=selected_recent_metric,
+    )
+
+    recent_table = recent_form.rename(columns={"Date": "Match Date"})
+    recent_table = recent_table[recent_display_columns].copy()
+    recent_formatters = {
+        column: "{:.2f}"
+        for column in [
+            "Strike Rate", "Boundary-Ball %", "Dot-Ball %",
+            "Bowling Average", "Economy Rate", "Bowling Strike Rate",
+        ]
+        if column in recent_table.columns
+    }
+    st.dataframe(
+        recent_table.style.format(recent_formatters, na_rep="—"),
+        use_container_width=True,
+        hide_index=True,
+    )
 elif comparison_mode:
     st.subheader(f"{selected_chart_metric} — Player Comparison")
     chart_dimensions = [
