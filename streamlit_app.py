@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -900,7 +901,109 @@ st.set_page_config(page_title="IPL Analytics", layout="wide")
 st.title("IPL Analytics")
 
 st.sidebar.header("Filters")
-mode = st.sidebar.radio("Performance Analysis", ["Batting", "Bowling", "Batter-Bowler Matchup"])
+mode = st.sidebar.radio(
+    "Performance Analysis",
+    ["Batting", "Bowling", "Batter-Bowler Matchup", "Match Scorecard"],
+)
+if mode == "Match Scorecard":
+    scorecard_path = Path(__file__).with_name("ipl_match_scorecards.json")
+    if not scorecard_path.exists():
+        st.error("Add ipl_match_scorecards.json beside streamlit_app.py to view scorecards.")
+        st.stop()
+
+    with scorecard_path.open(encoding="utf-8") as scorecard_file:
+        scorecard_matches = json.load(scorecard_file)
+    if not scorecard_matches:
+        st.info("No match scorecards are available.")
+        st.stop()
+
+    available_seasons = sorted(
+        {match["season"] for match in scorecard_matches},
+        key=lambda season: int(re.search(r"\d{4}", season).group())
+        if re.search(r"\d{4}", season) else 0,
+        reverse=True,
+    )
+    selected_scorecard_season = st.sidebar.selectbox(
+        "Season", available_seasons
+    )
+    season_matches = [
+        match for match in scorecard_matches
+        if match["season"] == selected_scorecard_season
+    ]
+    available_teams = sorted(
+        {team for match in season_matches for team in match["teams"]}
+    )
+    selected_scorecard_team = st.sidebar.selectbox(
+        "Team", ["All Teams", *available_teams]
+    )
+    if selected_scorecard_team != "All Teams":
+        season_matches = [
+            match for match in season_matches
+            if selected_scorecard_team in match["teams"]
+        ]
+
+    match_labels = {}
+    for match in sorted(season_matches, key=lambda item: (item["date"], item["match_id"]), reverse=True):
+        teams_label = " vs ".join(match["teams"])
+        label = f"{match['date']} — {teams_label} — {match['venue']}"
+        if label in match_labels:
+            label += f" — {match['match_id']}"
+        match_labels[label] = match
+
+    selected_match_label = st.sidebar.selectbox(
+        "Match", list(match_labels.keys())
+    )
+    selected_match = match_labels[selected_match_label]
+    st.subheader(" vs ".join(selected_match["teams"]))
+    st.write(f"{selected_match['date']} · {selected_match['venue']}")
+    st.write(selected_match["result"])
+
+    extra_labels = {
+        "byes": "b", "legbyes": "lb", "wides": "w",
+        "noballs": "nb", "penalty": "p",
+    }
+    for innings_number, innings in enumerate(selected_match["innings"], start=1):
+        st.subheader(f"{innings['team']} — Innings {innings_number}")
+        total_col, overs_col, extras_col = st.columns(3)
+        total_col.metric("Total", f"{innings['total']}/{innings['wickets']}")
+        overs_col.metric("Overs", innings["overs"])
+        extras_col.metric("Extras", innings["extras_total"])
+
+        extras_detail = [
+            f"{extra_labels[key]} {value}"
+            for key, value in innings["extras"].items()
+            if value
+        ]
+        st.write(
+            "Extras: " + (", ".join(extras_detail) if extras_detail else "0")
+        )
+
+        batting_table = pd.DataFrame(innings["batting"])
+        batting_columns = [
+            "Batter", "Dismissal", "Runs", "Balls", "4s", "6s", "Strike Rate"
+        ]
+        if not batting_table.empty:
+            batting_table = batting_table[batting_columns].copy()
+            batting_table["Strike Rate"] = batting_table["Strike Rate"].map(
+                lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
+            )
+            st.dataframe(batting_table, use_container_width=True, hide_index=True)
+
+        if innings["did_not_bat"]:
+            st.write("Did not bat: " + ", ".join(innings["did_not_bat"]))
+        if innings["fall_of_wickets"]:
+            st.write("Fall of wickets: " + "; ".join(innings["fall_of_wickets"]))
+
+        bowling_table = pd.DataFrame(innings["bowling"])
+        bowling_columns = ["Bowler", "Overs", "Maidens", "Runs", "Wickets", "Economy"]
+        if not bowling_table.empty:
+            bowling_table = bowling_table[bowling_columns].copy()
+            bowling_table["Economy"] = bowling_table["Economy"].map(
+                lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
+            )
+            st.dataframe(bowling_table, use_container_width=True, hide_index=True)
+    st.stop()
+
 if mode == "Batter-Bowler Matchup":
     matchup = pd.read_csv(Path(__file__).with_name("ipl_batter_bowler_matchups.csv"))
     batters = sorted(matchup["Batter"].dropna().unique())
