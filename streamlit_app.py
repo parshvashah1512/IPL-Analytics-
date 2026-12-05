@@ -906,6 +906,7 @@ mode = st.sidebar.radio(
     [
         "Batting", "Bowling", "Batter-Bowler Matchup",
         "Match Scorecard", "Team Analysis", "Team Comparison",
+        "Season Points Table",
     ],
 )
 if mode == "Match Scorecard":
@@ -1040,13 +1041,100 @@ if mode == "Team Analysis":
         match for match in season_matches
         if selected_team in match["teams"]
     ]
+    team_analysis_view = st.sidebar.selectbox(
+        "Team Analysis View",
+        ["Season Summary", "Opposition-by-Opposition"],
+    )
+
+    if team_analysis_view == "Opposition-by-Opposition":
+        opposition_rows = []
+        for match in team_matches:
+            opponent = next(
+                team for team in match["teams"] if team != selected_team
+            )
+            winner = match.get("winner")
+            if not winner:
+                result_text = str(match.get("result", "")).strip()
+                winner = next(
+                    (
+                        team for team in match["teams"]
+                        if result_text.startswith(f"{team} won")
+                    ),
+                    None,
+                )
+            result_text = str(match.get("result", "")).lower()
+            team_innings_for_match = next(
+                (
+                    innings for innings in match["innings"][:2]
+                    if innings["team"] == selected_team
+                ),
+                None,
+            )
+            opposition_rows.append(
+                {
+                    "Match ID": match["match_id"],
+                    "Opposition": opponent,
+                    "Result": (
+                        "Win" if winner == selected_team
+                        else "Loss" if winner in match["teams"]
+                        else "Tie" if "tie" in result_text
+                        else "No Result"
+                    ),
+                    "Team Total": (
+                        team_innings_for_match["total"]
+                        if team_innings_for_match else None
+                    ),
+                }
+            )
+
+        opposition_data = pd.DataFrame(opposition_rows)
+        opposition_data["Team Total"] = pd.to_numeric(
+            opposition_data["Team Total"], errors="coerce"
+        )
+        opposition_summary = opposition_data.groupby(
+            "Opposition", as_index=False
+        ).agg(
+            Matches=("Match ID", "nunique"),
+            Wins=("Result", lambda values: int((values == "Win").sum())),
+            Losses=("Result", lambda values: int((values == "Loss").sum())),
+            Ties=("Result", lambda values: int((values == "Tie").sum())),
+            **{
+                "No Results": ("Result", lambda values: int((values == "No Result").sum())),
+                "Average Team Total": ("Team Total", "mean"),
+            },
+        )
+        decisions = opposition_summary["Wins"] + opposition_summary["Losses"]
+        opposition_summary["Win %"] = (
+            100 * opposition_summary["Wins"] / decisions.replace(0, pd.NA)
+        )
+        opposition_summary = opposition_summary.sort_values(
+            ["Win %", "Matches"], ascending=[False, False], na_position="last"
+        )
+        st.subheader(
+            f"{selected_team} — Performance by Opposition ({selected_team_season})"
+        )
+        opposition_display = opposition_summary.copy()
+        for column in ["Win %", "Average Team Total"]:
+            opposition_display[column] = opposition_display[column].map(
+                lambda value: "N/A" if pd.isna(value) else f"{value:.2f}"
+            )
+        st.dataframe(
+            opposition_display,
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.bar_chart(
+            opposition_summary.set_index("Opposition")[["Win %"]],
+            y_label="Win %",
+        )
+        st.stop()
 
     match_results = []
     team_innings = []
     for match in team_matches:
         match_id = match["match_id"]
         result_text = str(match.get("result", "")).strip()
-        winner = next(
+        winner = match.get("winner") or next(
             (
                 team for team in match["teams"]
                 if result_text.startswith(f"{team} won")
@@ -1189,7 +1277,7 @@ if mode == "Team Comparison":
         totals_by_context = {"Batting First": {}, "Chasing": {}}
         for match in team_matches:
             result_text = str(match.get("result", "")).strip()
-            winner = next(
+            winner = match.get("winner") or next(
                 (
                     match_team for match_team in match["teams"]
                     if result_text.startswith(f"{match_team} won")
@@ -1261,6 +1349,159 @@ if mode == "Team Comparison":
     ).reindex(["Batting First", "Chasing"])
     st.subheader("Average Team Total — Batting First vs Chasing")
     st.bar_chart(comparison_chart, y_label="Average Team Total")
+    st.stop()
+
+if mode == "Season Points Table":
+    scorecard_path = Path(__file__).with_name("ipl_match_scorecards.json")
+    if not scorecard_path.exists():
+        st.error("Add ipl_match_scorecards.json beside streamlit_app.py to view points tables.")
+        st.stop()
+
+    with scorecard_path.open(encoding="utf-8") as scorecard_file:
+        scorecard_matches = json.load(scorecard_file)
+    league_matches = [
+        match for match in scorecard_matches
+        if match.get("is_league_match", False)
+    ]
+    if not league_matches:
+        st.info("No league match data is available for points tables.")
+        st.stop()
+
+    available_seasons = sorted(
+        {match["season"] for match in league_matches},
+        key=lambda season: int(re.search(r"\d{4}", season).group())
+        if re.search(r"\d{4}", season) else 0,
+        reverse=True,
+    )
+    selected_points_season = st.sidebar.selectbox(
+        "Season", available_seasons
+    )
+    season_matches = [
+        match for match in league_matches
+        if match["season"] == selected_points_season
+    ]
+    points_by_team = {}
+
+    for match in season_matches:
+        teams = match["teams"]
+        for team in teams:
+            points_by_team.setdefault(
+                team,
+                {
+                    "Played": 0, "Won": 0, "Lost": 0, "Tied": 0,
+                    "No Result": 0, "Points": 0,
+                    "For Runs": 0, "For Balls": 0,
+                    "Against Runs": 0, "Against Balls": 0,
+                },
+            )
+            points_by_team[team]["Played"] += 1
+
+        winner = match.get("winner")
+        tied = str(match.get("outcome_result", "")).lower() == "tie" and not winner
+        if winner in teams:
+            points_by_team[winner]["Won"] += 1
+            points_by_team[winner]["Points"] += 2
+            loser = next(team for team in teams if team != winner)
+            points_by_team[loser]["Lost"] += 1
+        elif tied:
+            for team in teams:
+                points_by_team[team]["Tied"] += 1
+                points_by_team[team]["Points"] += 1
+        else:
+            for team in teams:
+                points_by_team[team]["No Result"] += 1
+                points_by_team[team]["Points"] += 1
+
+        innings = match.get("innings", [])[:2]
+        if not (winner or tied) or len(innings) < 2:
+            continue
+
+        first, second = innings
+        scheduled_balls = int(match.get("scheduled_overs", 20)) * 6
+        second_target = second.get("target") or {}
+        second_quota = int(second_target.get("overs", match.get("scheduled_overs", 20))) * 6
+        method = str(match.get("method", "")).lower()
+        is_dls = method in {"d/l", "dls", "d/l/s"}
+
+        if is_dls and "runs" in second_target:
+            first_runs_for_nrr = max(0, int(second_target["runs"]) - 1)
+            first_balls_for_nrr = second_quota
+        else:
+            first_runs_for_nrr = int(first["total"])
+            first_balls_for_nrr = (
+                scheduled_balls
+                if int(first["wickets"]) >= 10
+                else int(first["legal_balls"])
+            )
+        second_runs_for_nrr = int(second["total"])
+        second_balls_for_nrr = (
+            second_quota
+            if int(second["wickets"]) >= 10
+            else int(second["legal_balls"])
+        )
+
+        first_stats = points_by_team[first["team"]]
+        second_stats = points_by_team[second["team"]]
+        first_stats["For Runs"] += first_runs_for_nrr
+        first_stats["For Balls"] += first_balls_for_nrr
+        first_stats["Against Runs"] += second_runs_for_nrr
+        first_stats["Against Balls"] += second_balls_for_nrr
+        second_stats["For Runs"] += second_runs_for_nrr
+        second_stats["For Balls"] += second_balls_for_nrr
+        second_stats["Against Runs"] += first_runs_for_nrr
+        second_stats["Against Balls"] += first_balls_for_nrr
+
+    def points_overs(balls):
+        return f"{balls // 6}.{balls % 6}"
+
+    points_rows = []
+    for team, stats in points_by_team.items():
+        if stats["For Balls"] and stats["Against Balls"]:
+            nrr = (
+                6 * stats["For Runs"] / stats["For Balls"]
+                - 6 * stats["Against Runs"] / stats["Against Balls"]
+            )
+        else:
+            nrr = 0.0
+        points_rows.append(
+            {
+                "Team": team,
+                "Played": stats["Played"],
+                "Won": stats["Won"],
+                "Lost": stats["Lost"],
+                "Tied": stats["Tied"],
+                "No Result": stats["No Result"],
+                "Points": stats["Points"],
+                "NRR": nrr,
+                "For": f"{stats['For Runs']}/{points_overs(stats['For Balls'])}",
+                "Against": f"{stats['Against Runs']}/{points_overs(stats['Against Balls'])}",
+            }
+        )
+
+    points_rows.sort(
+        key=lambda row: (
+            -row["Points"], -row["Won"], -row["NRR"],
+            row["Team"],
+        )
+    )
+    previous_key = None
+    previous_position = 0
+    for index, row in enumerate(points_rows, start=1):
+        rank_key = (
+            row["Points"], row["Won"], row["NRR"]
+        )
+        if rank_key != previous_key:
+            previous_position = index
+            previous_key = rank_key
+        row["Position"] = previous_position
+
+    points_table = pd.DataFrame(points_rows)
+    points_table["NRR"] = points_table["NRR"].map(lambda value: f"{value:.3f}")
+    points_table = points_table[
+        ["Position", "Team", "Played", "Won", "Lost", "Tied", "No Result", "Points", "NRR", "For", "Against"]
+    ]
+    st.subheader(f"{selected_points_season} Points Table")
+    st.dataframe(points_table, use_container_width=True, hide_index=True)
     st.stop()
 
 if mode == "Batter-Bowler Matchup":
