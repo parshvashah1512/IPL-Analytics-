@@ -1,0 +1,7 @@
+# IPL Impact Analytics V4 (private prototype)
+
+Update the existing GitHub repository by uploading the files inside the ZIP to its root, replacing existing files. Streamlit branch: main; entry point: app.py. No local Python installation required for cloud deployment. Both compressed match files are optional for the season/career app, but both must be present for the match explorer.
+
+V4 removes all Impact per Match fields and adds Impact/100B and Impact/Innings for batting, bowling and combined participation. Overall rates count batting and bowling balls or innings separately, then sum the denominators. V4 simplifies all visible tables to major conventional and Smart Stats/Impact metrics. It adds unique labels for players who share a name, defensive handling for missing files and empty selections, and a dedicated source audit. The same V2 corrected datasets are included. The database and aggregation tests pass; the Streamlit UI itself was not run because Streamlit is unavailable in the build environment. No API credentials or calls are needed.
+
+Data: 19 IPL seasons (2008–2026), 3,354 player-season-team rows, 809 players. Three remaining source mismatches are retained and described in Data & Methodology. Shubham Dubey has an additional appearance-count difference between the match archive and API. Smart Stats are original ESPNcricinfo API values; do not publish or redistribute without confirming permission. Cricsheet attribution and license: https://cricsheet.org/ and https://opendatacommons.org/licenses/by/1-0/ (see CRICSHEET_LICENSE.txt).
