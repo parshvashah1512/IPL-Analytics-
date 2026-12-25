@@ -1,10 +1,100 @@
+# IPL Impact Analytics V6 — self-contained application
 from pathlib import Path
 import pandas as pd
+import numpy as np
+ROOT=Path(__file__).parent
+SUM_COLS=['matches','runs','wickets','battedInnings','bowledInnings','smartRuns','smartWickets','battingImpact','bowlingImpact','totalImpact','Runs','Balls Faced','Batting Dots','4s','6s','Dismissals','Batting Innings','Not Outs','100s','50s','Ducks','Balls Bowled','Runs Conceded','Bowling Dots','4s Conceded','6s Conceded','Wides','No Balls','Wickets','Bowling Innings','3W','4W','5W','Maidens']
+RENAME={'matches':'Matches','runs':'ESPN Runs','wickets':'ESPN Wickets','battedInnings':'ESPN Batting Innings','bowledInnings':'ESPN Bowling Innings','smartRuns':'Smart Runs','smartWickets':'Smart Wickets','battingImpact':'Batting Impact','bowlingImpact':'Bowling Impact','totalImpact':'Total Impact'}
+BAT=['Player','Team','Season','Matches','Batting Innings','Runs','Balls Faced','Dismissals','Average','Strike Rate','Balls per Boundary','Smart Runs','Batting Impact','Batting Impact/Innings','Batting Impact/100B']
+BAT_LABELS={'Batting Innings':'Innings','Balls Faced':'Balls','Balls per Boundary':'Balls/Boundary','Batting Impact/Innings':'Impact/Innings','Batting Impact/100B':'Impact/100 Balls'}
+BOWL=['Player','Team','Season','Matches','Bowling Innings','Overs','Balls Bowled','Runs Conceded','Wickets','Bowling Average','Bowling SR','Economy','BBI','Smart Wickets','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings']
+OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings','Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy','Smart Runs','Smart Wickets','Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+def load():
+    d=pd.read_csv(ROOT/'season_stats.csv')
+    duplicate_names=d.groupby('Player').ID.nunique()
+    mask=d.Player.isin(duplicate_names[duplicate_names>1].index)
+    d.loc[mask,'Player']=d.loc[mask,'Player']+' ('+d.loc[mask,'ID'].astype(str)+')'
+    return d
+def div(a,b):return a.div(b.replace(0,np.nan))
+def aggregate(d,by_season=False):
+    keys=['ID']+(['Season'] if by_season else [])
+    if d.empty:return pd.DataFrame({c:pd.Series(dtype='object' if c in ['Player','Team','Season','HS','BBI','Overs'] else 'float64') for c in dict.fromkeys(BAT+BOWL+OVERALL+['ID','Source discrepancies','Dismissals','ESPN Runs','ESPN Wickets','ESPN Batting Innings','ESPN Bowling Innings'])})
+    g=d.groupby(keys,dropna=False)
+    t=g[SUM_COLS].sum(min_count=1)
+    t['Player']=g.Player.last();t['Team']=g.Team.agg(lambda s:', '.join(sorted(set(s))))
+    if not by_season:t['Season']=g.Season.agg(lambda s:', '.join(map(str,sorted(set(s)))))
+    t['Source discrepancies']=g['Conventional coverage'].agg(lambda s:int((s!='Matched totals').sum()))
+    t['HS']=g.HS.max()
+    best=d[d['Bowling Innings']>0].sort_values(['BBI W','BBI R'],ascending=[False,True]).drop_duplicates(keys).set_index(keys)
+    t=t.join(best[['BBI W','BBI R']]);t=t.reset_index().rename(columns=RENAME)
+    # Null conventional / smart values remain null; zero wickets for actual bowling innings.
+    for col in ['Wickets','ESPN Wickets']:
+        t[col]=t[col].fillna(0)
+    t['Average']=div(t.Runs,t.Dismissals); t['Strike Rate']=100*div(t.Runs,t['Balls Faced']); t['Bowling Average']=div(t['Runs Conceded'],t.Wickets);t['Bowling SR']=div(t['Balls Bowled'],t.Wickets);t['Economy']=6*div(t['Runs Conceded'],t['Balls Bowled']);
+    t['Dot Ball %']=100*div(t['Batting Dots'],t['Balls Faced']);t['Boundary %']=100*div(t['4s']+t['6s'],t['Balls Faced']);t['Balls per Boundary']=div(t['Balls Faced'],t['4s']+t['6s']);t['Balls per Dismissal']=div(t['Balls Faced'],t.Dismissals)
+    t['Bowling Dot %']=100*div(t['Bowling Dots'],t['Balls Bowled']);t['Bowling Boundary %']=100*div(t['4s Conceded']+t['6s Conceded'],t['Balls Bowled']);
+    t['Overs']=t['Balls Bowled'].fillna(0).astype(int).map(lambda n:f'{n//6}.{n%6}');t['BBI']=t.apply(lambda r:f"{int(r['BBI W'])}/{int(r['BBI R'])}" if pd.notna(r['BBI W']) else '—',axis=1)
+    t['Smart Runs/Actual Runs']=div(t['Smart Runs'],t['ESPN Runs']);t['Smart Wickets/Actual Wickets']=div(t['Smart Wickets'],t['ESPN Wickets'])
+    t['Batting Impact/Innings']=div(t['Batting Impact'],t['ESPN Batting Innings']);t['Bowling Impact/Innings']=div(t['Bowling Impact'],t['ESPN Bowling Innings'])
+    # Cross-source denominator valid only when totals agree; no invented rate for discrepant rows.
+    valid=t['Source discrepancies']==0
+    t['Batting Impact/100B']=(100*div(t['Batting Impact'],t['Balls Faced'])).where(valid)
+    t['Bowling Impact/100B']=(100*div(t['Bowling Impact'],t['Balls Bowled'])).where(valid)
+    t['Total Impact/100B']=(100*div(t['Total Impact'],t['Balls Faced'].fillna(0)+t['Balls Bowled'].fillna(0))).where(valid)
+    t['Total Impact/Innings']=div(t['Total Impact'],t['ESPN Batting Innings'].fillna(0)+t['ESPN Bowling Innings'].fillna(0))
+    return t
+
+# Additional conventional ratios use summed numerators, never means of rates.
+EXTRA_BAT=['Runs/Match','Runs/Innings','Boundary Runs %','50+ Scores','50+ Conversion %']
+EXTRA_BOWL=['Wickets/Match','Wickets/Innings','Runs per Legal Ball','4+ Wicket Hauls']
+
+def enrich(t):
+    if t.empty:
+        for c in EXTRA_BAT+EXTRA_BOWL:t[c]=pd.Series(dtype=float)
+        return t
+    t=t.copy()
+    t['Runs/Match']=div(t.Runs,t.Matches)
+    t['Runs/Innings']=div(t.Runs,t['Batting Innings'])
+    t['Boundary Runs %']=100*div(4*t['4s']+6*t['6s'],t.Runs)
+    t['50+ Scores']=t['50s']+t['100s']
+    t['50+ Conversion %']=100*div(t['100s'],t['50+ Scores'])
+    t['Wickets/Match']=div(t.Wickets,t.Matches)
+    t['Wickets/Innings']=div(t.Wickets,t['Bowling Innings'])
+    t['Runs per Legal Ball']=div(t['Runs Conceded'],t['Balls Bowled'])
+    t['4+ Wicket Hauls']=t['4W']+t['5W']
+    return t
+
+CONV_BAT=[c for c in BAT if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]
+CONV_BOWL=[c for c in BOWL if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]
+
+def load_matches():
+    return (pd.read_csv(ROOT/'match_stats.csv.gz'),pd.read_csv(ROOT/'appearances.csv.gz'))
+
+def conventional_aggregate(m, appearances, season, by_season=False):
+    keys=['Season','ID','Team']
+    # Retain appearances even when the player did not bat or bowl.
+    a=appearances.groupby(keys).Match.nunique().rename('matches').reset_index()
+    count=[c for c in SUM_COLS if c in m]
+    g=m.groupby(keys)
+    v=g[count].sum().join(g.HS.max())
+    best=m[m['Bowling Innings']>0].sort_values(['BBI W','BBI R'],ascending=[False,True]).drop_duplicates(keys).set_index(keys)
+    v=v.join(best[['BBI W','BBI R']]).reset_index()
+    a=a.merge(v,on=keys,how='outer')
+    names=season.sort_values('Season').drop_duplicates('ID',keep='last')[['ID','Player']]
+    a=a.merge(names,on='ID',how='left')
+    a['Player']=a.Player.fillna(a.ID.astype(str))
+    a[count+['HS']]=a[count+['HS']].fillna(0)
+    for c in SUM_COLS:
+        if c not in a:a[c]=np.nan
+    a['Conventional coverage']='Matched totals'
+    return aggregate(a,by_season)
+
+
 import streamlit as st
-from analytics import load, aggregate, load_matches, conventional_aggregate, BAT, BOWL, OVERALL, CONV_BAT, CONV_BOWL, BAT_LABELS
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
+st.caption('Version 6 · Updated batting leaderboard')
 st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
@@ -90,18 +180,21 @@ RATE_COLS={'Average','Strike Rate','Bowling Average','Bowling SR','Economy','Bal
 LOWER={'Bowling Average','Bowling SR','Economy','Balls per Boundary'}
 LABELS={'Batting Innings':'Innings','Bowling Innings':'Innings','Bowling Average':'Average','Bowling SR':'Strike Rate','HS':'Highest Score','BBI':'Best Bowling'}
 def show_table(q,kind,key,download=True):
+    # Rename the actual frame, so browser, CSV, and table schema agree.
+    labels=BAT_LABELS if kind=='Batting' else LABELS if kind=='Bowling' else {}
+    display=q.rename(columns=labels)
     cfg={}
     for col in q:
-        label=BAT_LABELS.get(col,col) if kind=='Batting' else LABELS.get(col,col) if kind=='Bowling' else col
+        label=labels.get(col,col)
         if col in RATE_COLS or 'Impact' in col or col.startswith('Smart'):
-            cfg[col]=st.column_config.NumberColumn(label,format='%.2f')
+            cfg[label]=st.column_config.NumberColumn(label,format='%.2f')
         elif pd.api.types.is_numeric_dtype(q[col]):
-            cfg[col]=st.column_config.NumberColumn(label,format='%d')
-        else:cfg[col]=st.column_config.TextColumn(label)
-    st.dataframe(q,hide_index=True,column_config=cfg,use_container_width=True,height=600)
+            cfg[label]=st.column_config.NumberColumn(label,format='%d')
+        else:
+            cfg[label]=st.column_config.TextColumn(label)
+    st.dataframe(display,hide_index=True,column_config=cfg,use_container_width=True,height=600)
     if download:
-        exported=q.rename(columns=BAT_LABELS) if kind=='Batting' else q
-        st.download_button('Download CSV',exported.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
+        st.download_button('Download CSV',display.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
 
 def leaderboard(kind,columns,default):
     q=a.copy(); key=('match' if match_mode else 'season')+kind
@@ -126,9 +219,11 @@ def leaderboard(kind,columns,default):
 if match_mode:
     bat_tab,bowl_tab,comparison,method=st.tabs(['Batting','Bowling','Player Comparison','Data & Methodology'])
 else:
-    overall_tab,bat_tab,bowl_tab,comparison,method=st.tabs(['Overall Impact','Batting','Bowling','Player Comparison','Data & Methodology'])
+    bat_tab,bowl_tab,overall_tab,comparison,method=st.tabs(['Batting','Bowling','Overall Impact','Player Comparison','Data & Methodology'])
     with overall_tab:leaderboard('Overall',OVERALL,'Total Impact')
-with bat_tab:leaderboard('Batting',CONV_BAT if match_mode else BAT,'Runs' if match_mode else 'Batting Impact')
+with bat_tab:
+    st.subheader('Batting leaderboard')
+    leaderboard('Batting',CONV_BAT if match_mode else BAT,'Runs' if match_mode else 'Batting Impact')
 with bowl_tab:leaderboard('Bowling',CONV_BOWL if match_mode else BOWL,'Wickets' if match_mode else 'Bowling Impact')
 with comparison:
     options=sorted(a.Player.unique())
