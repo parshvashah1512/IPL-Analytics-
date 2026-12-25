@@ -1,7 +1,7 @@
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-from analytics import load, aggregate, load_matches, conventional_aggregate, BAT, BOWL, OVERALL, CONV_BAT, CONV_BOWL
+from analytics import load, aggregate, load_matches, conventional_aggregate, BAT, BOWL, OVERALL, CONV_BAT, CONV_BOWL, BAT_LABELS
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
@@ -18,7 +18,7 @@ def match_data():
 try:
     d=season_data()
 except (OSError, ValueError, KeyError) as e:
-    st.error(f'Cannot load season_stats.csv: {e}. Upload the V4 project files to the repository root.')
+    st.error(f'Cannot load season_stats.csv: {e}. Upload the project files to the repository root.')
     st.stop()
 
 root=Path(__file__).parent
@@ -86,20 +86,22 @@ else:
 a=get_aggregate(by)
 a=a[a.Matches>=minimum]
 
-RATE_COLS={'Average','Strike Rate','Bowling Average','Bowling SR','Economy'}
-LOWER={'Bowling Average','Bowling SR','Economy'}
+RATE_COLS={'Average','Strike Rate','Bowling Average','Bowling SR','Economy','Balls per Boundary'}
+LOWER={'Bowling Average','Bowling SR','Economy','Balls per Boundary'}
 LABELS={'Batting Innings':'Innings','Bowling Innings':'Innings','Bowling Average':'Average','Bowling SR':'Strike Rate','HS':'Highest Score','BBI':'Best Bowling'}
 def show_table(q,kind,key,download=True):
     cfg={}
     for col in q:
-        label=LABELS.get(col,col) if kind in ['Batting','Bowling'] else col
+        label=BAT_LABELS.get(col,col) if kind=='Batting' else LABELS.get(col,col) if kind=='Bowling' else col
         if col in RATE_COLS or 'Impact' in col or col.startswith('Smart'):
             cfg[col]=st.column_config.NumberColumn(label,format='%.2f')
         elif pd.api.types.is_numeric_dtype(q[col]):
             cfg[col]=st.column_config.NumberColumn(label,format='%d')
         else:cfg[col]=st.column_config.TextColumn(label)
     st.dataframe(q,hide_index=True,column_config=cfg,use_container_width=True,height=600)
-    if download:st.download_button('Download CSV',q.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
+    if download:
+        exported=q.rename(columns=BAT_LABELS) if kind=='Batting' else q
+        st.download_button('Download CSV',exported.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
 
 def leaderboard(kind,columns,default):
     q=a.copy(); key=('match' if match_mode else 'season')+kind
@@ -112,7 +114,7 @@ def leaderboard(kind,columns,default):
         q=q[(q[inn]>0)&(q[inn]>=mi)&(q[count]>=mr)&(q[balls]>=mb)]
     options=[c for c in columns if c not in ['Season','Player','Team','Overs','BBI'] and c in q]
     x,y=st.columns(2)
-    sort=x.selectbox('Rank by',options,index=options.index(default),key=key+'sort')
+    sort=x.selectbox('Rank by',options,index=options.index(default),key=key+'sort',format_func=lambda c: BAT_LABELS.get(c,c) if kind=='Batting' else LABELS.get(c,c) if kind=='Bowling' else c)
     order=y.selectbox('Order',['Highest first','Lowest first'],index=int(sort in LOWER),key=key+sort+'order')
     if q.empty:
         st.info('No records match these filters.');return

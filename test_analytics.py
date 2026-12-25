@@ -16,6 +16,9 @@ def test():
     assert not any('Impact/Match' in c for c in k.index)
     bad=aggregate(d[d['Conventional coverage']!='Matched totals'])
     assert bad['Total Impact/100B'].isna().all()
+    assert ['Rank']+[BAT_LABELS.get(c,c) for c in BAT]==['Rank','Player','Team','Season','Matches','Innings','Runs','Balls','Dismissals','Average','Strike Rate','Balls/Boundary','Smart Runs','Batting Impact','Impact/Innings','Impact/100 Balls']
+    assert abs(k['Balls per Boundary']-k['Balls Faced']/(k['4s']+k['6s']))<1e-8
+    assert set(BAT).issubset(aggregate(d.iloc[:0]).columns)
     assert aggregate(d.iloc[:0]).empty
     p=conventional_aggregate(m[m.Season==2025],a[a.Season==2025],d)
     assert p.loc[p.Player=='Priyansh Arya','Runs'].iloc[0]==475
